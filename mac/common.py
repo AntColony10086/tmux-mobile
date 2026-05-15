@@ -175,12 +175,39 @@ def strip_trailing_empty(lines: list[str]) -> list[str]:
     return out
 
 
-def compute_new_lines(current: list[str], last_capture: list[str]) -> list[str]:
-    """Find lines in `current` that weren't in `last_capture`.
+VISIBLE_REGION_GUESS = 60   # rough upper bound of pane visible-height; we anchor above this
 
-    Uses the last ANCHOR_SIZE lines of last_capture as an anchor; locates the
-    last occurrence of that anchor in current; everything after the anchor is new.
-    If anchor isn't found (pane cleared, fast burst scrolled past), returns all of current.
+
+def compute_new_lines(current: list[str], last_capture: list[str]) -> list[str]:
+    """Find lines emitted to the pane between `last_capture` and `current`.
+
+    Uses an anchor from the SCROLLBACK portion of last_capture (lines that have
+    already scrolled out of the visible region and therefore don't change when a
+    TUI app repaints). The visible region itself can change every frame (spinner
+    animations, status bar updates) so anchoring on it produces millions of
+    false "new line" events.
+
+    Layout of each capture (top → bottom):
+        [scrollback lines  …  visible lines]
+                                ^^^^^^^^^^^^ unstable across redraws
+
+    Algorithm:
+      1. Place an anchor of ANCHOR_SIZE lines inside the scrollback region of
+         last_capture, far enough from the bottom that even with a 60-line
+         visible region it stays in scrollback territory.
+      2. Find that anchor's position in current. Scrollback content doesn't
+         move except by appending below, so the anchor matches at the same
+         (or higher) offset.
+      3. Count how many lines followed the anchor in last_capture
+         (`prev_after_anchor`). The corresponding lines in current at the same
+         offsets are already-known content; everything *beyond* them is new.
+      4. If the anchor isn't found, the pane was cleared / scrolled past
+         entirely — treat the entire current capture as new.
+
+    For very short buffers (less than VISIBLE_REGION_GUESS + ANCHOR_SIZE), the
+    anchor is forced down to the end. The algorithm degenerates to the simpler
+    "anchor at end" approach. False positives are still possible but rare when
+    the buffer is that small.
     """
     current = strip_trailing_empty(current)
     last_capture = strip_trailing_empty(last_capture)
@@ -190,23 +217,59 @@ def compute_new_lines(current: list[str], last_capture: list[str]) -> list[str]:
     if not current:
         return []
 
-    anchor_size = min(ANCHOR_SIZE, len(last_capture))
-    anchor = last_capture[-anchor_size:]
+    # Short-buffer fallback: less than ~80 lines means we can't safely place an
+    # anchor above the visible region. Use the simple "anchor at tail" approach.
+    # This may produce false positives on TUI redraws when the buffer is small,
+    # but in practice buffers grow past 80 lines within seconds of normal use.
+    if len(last_capture) < VISIBLE_REGION_GUESS + ANCHOR_SIZE:
+        anchor_size = min(ANCHOR_SIZE, len(last_capture))
+        anchor = last_capture[-anchor_size:]
+        for i in range(len(current) - anchor_size, -1, -1):
+            if current[i : i + anchor_size] == anchor:
+                return current[i + anchor_size :]
+        return current
 
-    # Search current for last occurrence of anchor (search backward from end).
-    for i in range(len(current) - anchor_size, -1, -1):
-        if current[i : i + anchor_size] == anchor:
-            return current[i + anchor_size :]
+    # Place anchor inside scrollback (above the visible region).
+    anchor_end = len(last_capture) - VISIBLE_REGION_GUESS
+    anchor_start = anchor_end - ANCHOR_SIZE
+    anchor = last_capture[anchor_start:anchor_end]
+    prev_after_anchor = len(last_capture) - anchor_end
 
-    # Anchor not found — pane was cleared or output scrolled past entirely.
-    return current
+    # Search current backward for the last occurrence of the anchor.
+    found_at = -1
+    for i in range(len(current) - ANCHOR_SIZE, -1, -1):
+        if current[i : i + ANCHOR_SIZE] == anchor:
+            found_at = i
+            break
+
+    if found_at == -1:
+        # Anchor not found — pane cleared or huge output scrolled past.
+        return current
+
+    after_in_current = current[found_at + ANCHOR_SIZE :]
+    if prev_after_anchor <= len(after_in_current):
+        return after_in_current[prev_after_anchor:]
+    # Current has fewer lines after anchor than previous did — unusual (pane
+    # shrunk, content trimmed). Conservatively report nothing new.
+    return []
 
 
 # ---------------------------------------------------------------------------
 # Log file operations
 
+DEDUP_LOOKBACK_LINES = 200   # how far back in the log to scan when deduping new appends
+
+
 def append_log_lines(session_id: int, lines: list[str]) -> None:
-    """Append lines to ~/.tmux-mobile/s<id>.log, with rotation if oversized."""
+    """Append lines to ~/.tmux-mobile/s<id>.log, with rotation + content dedup.
+
+    Dedup: if a candidate line is identical to a line in the last
+    DEDUP_LOOKBACK_LINES of the log, it's dropped. This filters out TUI redraw
+    noise (spinners, status bars, repeated prompt lines) that the diff
+    algorithm can't disambiguate on short buffers. Trade-off: a user who
+    legitimately runs `echo hello` twice will only see one "hello" in the log.
+    For the AI-agent monitoring use case this is acceptable.
+    """
     if not lines:
         return
     p = log_path(session_id)
@@ -221,6 +284,30 @@ def append_log_lines(session_id: int, lines: list[str]) -> None:
             p.rename(rotated)
     except OSError as e:
         print(f"log rotation failed for s{session_id}: {e}", file=sys.stderr)
+
+    # Dedup against the last N lines of the existing log.
+    # Trims TUI redraw noise (spinners, prompts, status bars) plus duplicates
+    # inside the candidate batch itself. Trade-off: a user who legitimately
+    # runs `echo hello` twice will see one "hello" in the log. Acceptable for
+    # the AI-agent monitoring use case.
+    if p.exists():
+        recent_tail, _, _ = read_log_tail(session_id, DEDUP_LOOKBACK_LINES)
+        recent_set = {ln.rstrip() for ln in recent_tail if ln.strip()}
+    else:
+        recent_set = set()
+    filtered: list[str] = []
+    for line in lines:
+        stripped = line.rstrip()
+        if not stripped:
+            continue  # drop empty lines from the log
+        if stripped in recent_set:
+            continue
+        filtered.append(line)
+        recent_set.add(stripped)  # in-batch dedup too
+    lines = filtered
+
+    if not lines:
+        return
 
     with p.open("a", encoding="utf-8") as f:
         for line in lines:

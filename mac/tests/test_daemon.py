@@ -118,6 +118,46 @@ class TestComputeNewLines(unittest.TestCase):
         cur = prev + ["new"]
         self.assertEqual(compute_new_lines(cur, prev), ["new"])
 
+    def test_tui_redraw_no_new_lines(self):
+        # TUI app repaints the visible region every frame; scrollback is stable.
+        # Capture is 200 lines, with visible region being the last 30 lines
+        # constantly changing (spinner animation).
+        scrollback = [f"stable line {i}" for i in range(170)]
+        prev_visible = [f"frame_A_{i}" for i in range(30)]
+        cur_visible = [f"frame_B_{i}" for i in range(30)]   # different frame
+        prev = scrollback + prev_visible
+        cur = scrollback + cur_visible
+        # Even though 30 lines "changed", they're all in the visible region;
+        # nothing was actually emitted (just a repaint). New algorithm should
+        # report nothing new because the anchor lives in scrollback.
+        self.assertEqual(compute_new_lines(cur, prev), [])
+
+    def test_tui_with_real_new_line(self):
+        # Buffer + 1 actual new emitted line, plus a redrawn visible region.
+        scrollback = [f"stable {i}" for i in range(170)]
+        prev_visible = [f"frame_A_{i}" for i in range(30)]
+        cur_visible = [f"frame_B_{i}" for i in range(30)]
+        prev = scrollback + prev_visible
+        cur = scrollback + cur_visible + ["genuinely new line"]
+        self.assertEqual(compute_new_lines(cur, prev), ["genuinely new line"])
+
+    def test_scrolling_into_scrollback(self):
+        # New output scrolled the top of previous-visible into scrollback.
+        # 200-line buffer; 1 new line emitted → top line of prev moved up.
+        prev = [f"line {i}" for i in range(200)]
+        cur = [f"line {i}" for i in range(201)]
+        self.assertEqual(compute_new_lines(cur, prev), ["line 200"])
+
+    def test_many_new_lines_with_tui(self):
+        # Heavy output (50 new lines) plus visible-region redraw.
+        scrollback = [f"old {i}" for i in range(170)]
+        prev_visible = [f"frame_A_{i}" for i in range(30)]
+        cur_visible = [f"frame_B_{i}" for i in range(30)]
+        prev = scrollback + prev_visible
+        new_emitted = [f"emit {i}" for i in range(50)]
+        cur = scrollback + cur_visible + new_emitted
+        self.assertEqual(compute_new_lines(cur, prev), new_emitted)
+
 
 class TestLogIO(unittest.TestCase):
     """Use a tmp data dir to avoid contaminating ~/.tmux-mobile/."""
@@ -144,6 +184,34 @@ class TestLogIO(unittest.TestCase):
     def test_empty_append_noop(self):
         common.append_log_lines(7, [])
         self.assertEqual(common.count_log_lines(7), 0)
+
+    def test_append_dedups_recent(self):
+        # Append the same content twice — dedup should keep just one copy.
+        common.append_log_lines(11, ["first", "second", "third"])
+        common.append_log_lines(11, ["first", "second", "third"])
+        lines, total = common.read_log_lines_since(11, 0)
+        self.assertEqual(lines, ["first", "second", "third"])
+        self.assertEqual(total, 3)
+
+    def test_append_dedups_internal_duplicates(self):
+        # Within a single append, duplicates are also collapsed.
+        common.append_log_lines(11, ["x", "x", "y", "x"])
+        lines, total = common.read_log_lines_since(11, 0)
+        self.assertEqual(lines, ["x", "y"])
+        self.assertEqual(total, 2)
+
+    def test_append_drops_empty_lines(self):
+        common.append_log_lines(11, ["", "  ", "alpha", "", "beta"])
+        lines, total = common.read_log_lines_since(11, 0)
+        self.assertEqual(lines, ["alpha", "beta"])
+        self.assertEqual(total, 2)
+
+    def test_append_keeps_new_after_seen(self):
+        common.append_log_lines(11, ["a", "b", "c"])
+        common.append_log_lines(11, ["b", "c", "d"])  # 'd' is new
+        lines, total = common.read_log_lines_since(11, 0)
+        self.assertEqual(lines, ["a", "b", "c", "d"])
+        self.assertEqual(total, 4)
 
     def test_read_since(self):
         common.append_log_lines(8, ["one", "two", "three", "four"])

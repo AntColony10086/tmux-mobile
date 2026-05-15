@@ -28,3 +28,7 @@ mac/.tmux-mobile/
 # IDE
 .vscode/
 .idea/
+
+# Stray build artifacts that sometimes escape
+/main
+/main.dSYM
