@@ -32,3 +32,10 @@ mac/.tmux-mobile/
 # Stray build artifacts that sometimes escape
 /main
 /main.dSYM
+
+# Swift Package Manager build artifacts
+.build/
+Package.resolved
+
+# Xcode tmp
+*.xcresult

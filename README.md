@@ -26,11 +26,22 @@ SSH between them.
 - End-to-end tested with real tmux sessions:
   `get` returns sessions, `history` returns lines, `send` delivers input
 
-### iOS side ✅ written, build-tested
+### iOS side ✅ scaffolded, needs platform install + signing
 - Complete SwiftUI app under `ios/` — 21 files, ~2200 LOC
-- See `ios/README.md` for build instructions
-- May need final Xcode tweaks on first build (signing identity, bundle id)
-- **Not yet run on a physical iPhone** — that's your one remaining step
+- `xcodebuild -list` confirms the project is structurally valid; Citadel
+  and all dependencies resolved
+- **`xcodebuild build` blocked**: this Mac has Xcode installed but no iOS
+  platform component (no simulator runtime, no device support files).
+  Symptom: "iOS 26.4 is not installed."
+  Fix: open Xcode → Settings → Components → install **iOS 26.4 simulator runtime**.
+  Or from the CLI:
+  ```bash
+  xcodebuild -downloadPlatform iOS
+  ```
+  (multi-GB download; takes 10–30 min on a fast connection)
+- After the platform is installed, you still need to set your Apple ID team
+  and bundle identifier before deploying to a real iPhone — see
+  `ios/README.md`
 
 ### Design doc ✅
 [`docs/superpowers/specs/2026-05-16-tmux-mobile-design.md`](docs/superpowers/specs/2026-05-16-tmux-mobile-design.md)
@@ -42,18 +53,21 @@ SSH between them.
 The daemon is already installed and running. Verify:
 
 ```bash
-# 1. Confirm the daemon is alive
-launchctl list | grep tmux-mobile
-# → 69693	0	com.user.tmux-mobile.scanner (or whatever PID)
+# 1. Pretty dashboard of all tmux sessions and their state
+bash mac/dashboard.sh
 
-# 2. Ask it what tmux sessions exist
+# 2. Or raw JSON
 ~/.tmux-mobile/tmux-mobile get | python3 -m json.tool
 
-# 3. See history of a session (pick any session id from the get output)
+# 3. See history of a session (pick any session id from the dashboard)
 ~/.tmux-mobile/tmux-mobile history 0 --tail 50 | python3 -m json.tool
 
 # 4. Send a message into a session
 ~/.tmux-mobile/tmux-mobile send <some-test-session-id> "echo hello from CLI"
+
+# 5. Confirm the daemon is alive
+launchctl list | grep tmux-mobile
+# → <pid>  0  com.user.tmux-mobile.scanner
 ```
 
 If you have issues, check daemon logs:
@@ -167,21 +181,14 @@ You can use the Mac daemon as a "tmux activity dashboard" even without the
 phone app:
 
 ```bash
-# What sessions exist, and which are active right now?
-~/.tmux-mobile/tmux-mobile get | python3 -c '
-import json, sys
-state = json.load(sys.stdin)
-print(f"{len(state[\"sessions\"])} sessions @ {state[\"scanned_at\"]}")
-for s in state["sessions"]:
-    dot = {"outputting":"🟢","idle":"⚪","gone":"💤","error":"⚠️"}.get(s["status"],"?")
-    print(f"  {dot} [{s[\"id\"]:>3}] {s[\"name\"]:<20} ({s[\"log_total_lines\"]} lines)")
-'
+# Color-formatted dashboard with all sessions + their state + previews
+bash mac/dashboard.sh
 
-# Watch a session's output stream live
-watch -n 1 '~/.tmux-mobile/tmux-mobile history <id> --tail 30'
+# Live-watch one session
+watch -n 1 "~/.tmux-mobile/tmux-mobile history 0 --tail 30 | python3 -m json.tool"
 
 # Or just tail the log directly
-tail -f ~/.tmux-mobile/s<id>.log
+tail -f ~/.tmux-mobile/s0.log
 ```
 
 ---
