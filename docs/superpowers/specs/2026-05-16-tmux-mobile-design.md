@@ -208,23 +208,40 @@ Given:
 - `current` = list of lines from this scan's `capture-pane`
 - `last_capture` = list of lines from the previous scan (kept in memory only)
 
-Find what's new:
+The challenge: TUI apps (Claude Code, etc.) repaint the visible region every
+frame. A naive tail-anchor diff would log thousands of redraw frames per
+minute. The fix: anchor in the **scrollback** portion of the buffer (lines
+that have already scrolled past the visible region) — these don't change
+when the TUI redraws.
 
 ```python
-anchor = last_capture[-20:]       # last 20 lines of previous = anchor
-search current backwards for the last position where current[i:i+20] == anchor
-if found: new_lines = current[i+20:]
-if not found: new_lines = current  # pane cleared or output scrolled past
+# When buffer is long enough (>= 80 lines):
+anchor_end   = len(last_capture) - 60      # ~60 lines below visible top
+anchor_start = anchor_end - 20             # 20-line anchor window
+anchor       = last_capture[anchor_start:anchor_end]
+prev_after_anchor = len(last_capture) - anchor_end
+
+# Find anchor in current (it should match — scrollback is stable)
+if anchor matches at position i:
+    after = current[i + 20:]
+    new_lines = after[prev_after_anchor:]   # skip what was already-known
+else:
+    new_lines = current   # pane cleared, or burst output scrolled all of prev away
+
+# For short buffers (< 80 lines), fall back to the simpler tail-anchor approach.
+# It's prone to TUI false positives, but the append-time dedup catches those.
 ```
 
 This handles:
-- Normal incremental output (anchor found near end of current)
+- Normal incremental output (scrollback anchor matches; correct delta isolated)
+- TUI repaints (visible region changes don't affect the scrollback anchor)
 - Burst output up to ~500 lines per 2-second window
 - `clear` / `tmux clear-history` (anchor not found, take all of current)
 - Daemon restart (no `last_capture` → take all of current)
 
 Trailing empty lines (tmux's cursor padding) are stripped before diffing so
-they don't shift the anchor.
+they don't shift the anchor. The append-time dedup (see §"Log file format")
+catches any false positives that slip through.
 
 ### state.json schema
 
@@ -260,6 +277,15 @@ iOS app constructs SSH commands.
 
 `s<id>.log` — plain UTF-8 text, append-only, one captured line per file line.
 Trailing newlines on each line.
+
+**Line-level dedup at append time** is applied as a safety net for the
+TUI-redraw case: each candidate new line is checked against the last 200
+lines of the log; if it already exists there, it's dropped. Empty lines are
+also dropped. This filters out spinner/status redraws when the diff
+algorithm produces false positives (e.g., very short buffers where the
+scrollback anchor can't be placed). Cost: a user who legitimately runs
+`echo hello` twice will see one "hello" in the log — acceptable for an
+AI-agent-monitoring app, not for a general-purpose tail replacement.
 
 **Rotation**: when size > 100 MB, rename to `s<id>.log.1` (overwriting the
 previous `.1`) and start a fresh log. The iOS app handles this by tracking
