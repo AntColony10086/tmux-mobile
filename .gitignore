@@ -1,0 +1,30 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+*.xcworkspace/
+
+# iOS
+*.ipa
+
+# Logs / state
+mac/.tmux-mobile/
+*.log
+*.tmp
+
+# Visual companion scratch
+.superpowers/
+
+# IDE
+.vscode/
+.idea/

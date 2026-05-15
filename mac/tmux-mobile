@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""tmux-mobile CLI — invoked by the iPhone app over SSH.
+
+Three subcommands:
+  get                                — output current state.json
+  history <id> [--since N] [--tail M]— output incremental or tail history for one session
+  send <id> <text> [--no-enter]      — send text + optional Enter via tmux send-keys
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+# Allow imports from the script's own directory regardless of CWD.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from common import (  # noqa: E402
+    int_to_tmux_id,
+    read_log_lines_since,
+    read_log_tail,
+    read_state,
+)
+
+
+def _emit(obj) -> None:
+    """Print JSON to stdout (compact, no trailing newline). Exit 0 always."""
+    print(json.dumps(obj, ensure_ascii=False))
+
+
+def _fail(msg: str, code: int = 1) -> "None":
+    _emit({"ok": False, "error": msg})
+    sys.exit(code)
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: get
+
+def cmd_get(_args) -> None:
+    state = read_state()
+    _emit(state)
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: history
+
+def cmd_history(args) -> None:
+    sid: int = args.session_id
+
+    if args.tail is not None:
+        lines, total, truncated = read_log_tail(sid, args.tail)
+        _emit({"lines": lines, "total": total, "truncated": truncated, "since": max(0, total - len(lines))})
+        return
+
+    since: int = args.since
+    lines, total = read_log_lines_since(sid, since)
+
+    truncated = False
+    if since > total:
+        # Likely log rotation happened — caller's `since` is stale.
+        # Return tail with truncated=True so client can refetch.
+        tail = max(args.tail_fallback, 0) if args.tail_fallback else 2000
+        lines, total, truncated = read_log_tail(sid, tail)
+        _emit({"lines": lines, "total": total, "truncated": True, "since": max(0, total - len(lines)), "reset": True})
+        return
+
+    _emit({"lines": lines, "total": total, "truncated": truncated, "since": since + len(lines)})
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: send
+
+def cmd_send(args) -> None:
+    sid: int = args.session_id
+    target = int_to_tmux_id(sid)
+    text: str = args.text
+
+    # Verify the session exists. tmux send-keys to a non-existent target
+    # fails with an unhelpful error; we want a clean JSON error instead.
+    try:
+        check = subprocess.run(
+            ["tmux", "has-session", "-t", target],
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+        )
+    except subprocess.TimeoutExpired:
+        _fail("tmux not responding")
+        return
+    if check.returncode != 0:
+        _fail(f"session {target} not found")
+        return
+
+    # Send literal text first. -l prevents interpretation of "Enter", "Tab", etc. as keys.
+    try:
+        r1 = subprocess.run(
+            ["tmux", "send-keys", "-t", target, "-l", text],
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+        )
+        if r1.returncode != 0:
+            _fail(f"send-keys -l failed: {r1.stderr.strip()}")
+            return
+    except subprocess.TimeoutExpired:
+        _fail("tmux send-keys -l timed out")
+        return
+
+    if not args.no_enter:
+        try:
+            r2 = subprocess.run(
+                ["tmux", "send-keys", "-t", target, "Enter"],
+                capture_output=True,
+                text=True,
+                timeout=3.0,
+            )
+            if r2.returncode != 0:
+                _fail(f"send-keys Enter failed: {r2.stderr.strip()}")
+                return
+        except subprocess.TimeoutExpired:
+            _fail("tmux send-keys Enter timed out")
+            return
+
+    _emit({"ok": True})
+
+
+# ---------------------------------------------------------------------------
+# argparse
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="tmux-mobile")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    g = sub.add_parser("get", help="output current state.json")
+    g.set_defaults(func=cmd_get)
+
+    h = sub.add_parser("history", help="output session history (incremental or tail)")
+    h.add_argument("session_id", type=int)
+    h.add_argument("--since", type=int, default=0, help="return lines after this index (default 0)")
+    h.add_argument("--tail", type=int, default=None, help="return only the last N lines (overrides --since)")
+    h.add_argument("--tail-fallback", type=int, default=2000,
+                   help="if --since is past EOF (log rotated), return tail of this size")
+    h.set_defaults(func=cmd_history)
+
+    s = sub.add_parser("send", help="send text + Enter to a session")
+    s.add_argument("session_id", type=int)
+    s.add_argument("text", help="text to send literally")
+    s.add_argument("--no-enter", action="store_true", help="suppress the trailing Enter")
+    s.set_defaults(func=cmd_send)
+
+    return p
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

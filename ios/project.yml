@@ -1,0 +1,85 @@
+name: TmuxMobile
+options:
+  bundleIdPrefix: com.tmuxmobile
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+  defaultConfig: Debug
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+
+packages:
+  Citadel:
+    url: https://github.com/orlandos-nl/Citadel.git
+    exactVersion: "0.9.2"
+
+targets:
+  TmuxMobile:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: TmuxMobile
+    resources:
+      - path: TmuxMobile/Info.plist
+        buildPhase: none
+    info:
+      path: TmuxMobile/Info.plist
+      properties:
+        CFBundleDisplayName: TmuxMobile
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen:
+          UIColorName: ""
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSSpeechRecognitionUsageDescription: "TmuxMobile uses speech recognition to let you dictate commands into tmux sessions."
+        NSMicrophoneUsageDescription: "TmuxMobile needs microphone access for hold-to-talk voice input."
+        NSLocalNetworkUsageDescription: "TmuxMobile connects to your Mac over SSH on the local network to control tmux sessions."
+    dependencies:
+      - package: Citadel
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tmuxmobile.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_EMIT_LOC_STRINGS: "YES"
+        GENERATE_INFOPLIST_FILE: "NO"
+        INFOPLIST_FILE: TmuxMobile/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+
+  TmuxMobileTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: TmuxMobileTests
+    dependencies:
+      - target: TmuxMobile
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tmuxmobile.app.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+
+schemes:
+  TmuxMobile:
+    build:
+      targets:
+        TmuxMobile: all
+        TmuxMobileTests: [test]
+    test:
+      targets:
+        - TmuxMobileTests
+      gatherCoverageData: true
+    run:
+      config: Debug
