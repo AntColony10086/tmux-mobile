@@ -87,4 +87,18 @@ final class ModelTests: XCTestCase {
         let decoded = try JSONDecoder().decode(ConnectionConfig.self, from: data)
         XCTAssertEqual(decoded.inputBarMode, .docked)
     }
+
+    func testInputBarModeFloatingRoundtrip() throws {
+        let mode: InputBarMode = .floating(origin: CGPoint(x: 120.5, y: 420))
+        let data = try JSONEncoder().encode(mode)
+        let decoded = try JSONDecoder().decode(InputBarMode.self, from: data)
+        XCTAssertEqual(decoded, mode)
+    }
+
+    func testInputBarModeDockedRoundtrip() throws {
+        let mode: InputBarMode = .docked
+        let data = try JSONEncoder().encode(mode)
+        let decoded = try JSONDecoder().decode(InputBarMode.self, from: data)
+        XCTAssertEqual(decoded, mode)
+    }
 }

@@ -1,10 +1,50 @@
 import Foundation
 
-/// Where the input bar lives inside TerminalScreen. Phase 3 adds the
-/// .floating case; Phase 2 ships only .docked.
-enum InputBarMode: Codable, Equatable, Sendable {
+/// Where the input bar lives inside TerminalScreen.
+enum InputBarMode: Equatable, Sendable {
     case docked
-    // Phase 3 will add: case floating(origin: CGPoint)
+    /// `origin` is the bar's top-left in screen coordinates.
+    case floating(origin: CGPoint)
+}
+
+// CGPoint isn't Codable out of the box, and the associated value makes
+// auto-synthesis impossible anyway. Manual Codable:
+extension InputBarMode: Codable {
+    private enum Kind: String, Codable {
+        case docked
+        case floating
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case x
+        case y
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try c.decode(Kind.self, forKey: .kind)
+        switch kind {
+        case .docked:
+            self = .docked
+        case .floating:
+            let x = try c.decode(Double.self, forKey: .x)
+            let y = try c.decode(Double.self, forKey: .y)
+            self = .floating(origin: CGPoint(x: x, y: y))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .docked:
+            try c.encode(Kind.docked, forKey: .kind)
+        case .floating(let origin):
+            try c.encode(Kind.floating, forKey: .kind)
+            try c.encode(Double(origin.x), forKey: .x)
+            try c.encode(Double(origin.y), forKey: .y)
+        }
+    }
 }
 
 /// User-configurable connection + behaviour settings.
