@@ -140,6 +140,8 @@ private struct MicButton: View {
             )
             .opacity(enabled ? 1 : 0.35)
             .allowsHitTesting(enabled)
+            .accessibilityLabel(isRecording ? "Recording — release to insert transcript" : "Hold to dictate")
+            .accessibilityAddTraits(.isButton)
     }
 
     private var buttonForeground: Color {
@@ -162,5 +164,6 @@ private struct SendButton: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+        .accessibilityLabel("Send")
     }
 }
