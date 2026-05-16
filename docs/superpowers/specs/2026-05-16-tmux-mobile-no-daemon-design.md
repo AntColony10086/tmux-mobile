@@ -96,34 +96,45 @@ Mac:
 ### SSHTmuxClient (replaces TmuxMobileClient)
 
 A thin actor wrapping the existing `SSHTransport`. Every method runs one
-remote command via `bash -lc` so the user's login shell sets PATH (no
-`.zshenv` patch needed any more).
+remote command with an explicit PATH prefix so the SSH non-interactive
+shell can find tmux without depending on the user's `.zshrc` /
+`.zshenv` / `.profile`. The prefix covers both Apple Silicon
+(`/opt/homebrew/bin`) and Intel (`/usr/local/bin`) Homebrew layouts
+plus the default `$PATH` already seen by the SSH session.
 
 ```swift
+private let pathPrefix = "PATH=/opt/homebrew/bin:/usr/local/bin:$PATH "
+
 actor SSHTmuxClient {
     let transport: SSHTransport
 
-    /// `bash -lc 'tmux list-sessions -F "#{session_id}|#{session_name}|#{session_attached}|#{session_windows}"'`
+    /// `PATH=... tmux list-sessions -F "#{session_id}|#{session_name}|#{session_attached}|#{session_windows}"`
     /// Parsed into [TmuxSession]. Errors propagate (caller surfaces).
     func listSessions() async throws -> [TmuxSession]
 
-    /// `bash -lc 'tmux new-session -d -s NAME'`. Returns nothing — caller re-fetches.
+    /// `PATH=... tmux new-session -d -s NAME`. Returns nothing — caller re-fetches.
     func createSession(name: String) async throws
 
-    /// `bash -lc 'tmux kill-session -t $N'`
+    /// `PATH=... tmux kill-session -t $N`
     func killSession(id: Int) async throws
 
-    /// `bash -lc 'tmux rename-session -t $N NEW'`
+    /// `PATH=... tmux rename-session -t $N NEW`
     func renameSession(id: Int, newName: String) async throws
 }
 ```
+
+Same `pathPrefix` is used when launching the PTY: the first input
+written to the SSH shell becomes
+`PATH=... tmux attach -t '$N'\n` instead of bare `tmux attach …`.
 
 Notes:
 - All names that come from the user are shell-quoted via `shellSingleQuote`.
 - "Session ID" is the integer N from tmux's `$N`. We strip `$` on parse,
   and re-prefix it when sending commands.
-- The polling/list SSH connection is separate from each `TerminalSession`'s
+- The list-side SSH connection is separate from each `TerminalSession`'s
   PTY connection (already true, unchanged).
+- Zero Mac-side deployment required. Prerequisites are only that tmux is
+  installed (any way the user prefers) and that sshd is enabled.
 
 ### TmuxSession (slimmed)
 
@@ -437,10 +448,11 @@ deployment.
   re-position above the keyboard. iOS `keyboardLayoutGuide` handles
   this when docked; floating needs explicit observation of
   `UIResponder.keyboardWillShowNotification` and manual repositioning.
-- **`bash -lc` overhead.** Each tmux command spawns a login shell. On
-  the local network this is fine (~50ms). On remote / cellular the
+- **Per-command SSH exec overhead.** Each `tmux …` invocation rides on
+  the same Citadel SSH client but allocates a fresh channel. On the
+  local network this is fine (~50ms). On remote / cellular the
   pull-to-refresh feels slower. Acceptable for v1; can optimise later
-  by reusing a long-lived SSH channel with a streaming protocol.
+  by reusing a long-lived control channel with a streaming protocol.
 - **Loss of activity indicator.** Confirmed acceptable by the user.
   If we later miss it, we could reintroduce it cheaply by polling
   `tmux display-message -p '#{client_activity}'` per session on a
