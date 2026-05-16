@@ -31,6 +31,14 @@ struct TerminalHostView: UIViewRepresentable {
         // iOS taps as mouse button presses would interfere with tmux's
         // pane focus/selection.
         view.allowMouseReporting = false
+        // SwiftTerm.TerminalView is a UIScrollView subclass. Its built-in
+        // panGestureRecognizer captures vertical touch tracking before our
+        // custom recognizer can act on it (even with simultaneous delegate),
+        // because the scroll view actively processes the touches to update
+        // contentOffset. Disabling scrolling kills that internal pan and
+        // doesn't affect SwiftTerm's display — scrollback lives in the
+        // terminal buffer, not in the scroll view's contentOffset.
+        view.isScrollEnabled = false
         // Slightly larger default font than SwiftTerm's tiny default —
         // legible on iPad without being absurd on iPhone.
         view.font = UIFont(name: "Menlo-Regular", size: 13)
@@ -94,6 +102,7 @@ struct TerminalHostView: UIViewRepresentable {
             switch gesture.state {
             case .began:
                 emittedScroll = 0
+                NSLog("[scrollback] pan began")
             case .changed:
                 let y = gesture.translation(in: view).y
                 let delta = y - emittedScroll
@@ -102,11 +111,14 @@ struct TerminalHostView: UIViewRepresentable {
                 if ticks > 0 {
                     // Finger moved down → reveal older content (wheel up).
                     for _ in 0..<ticks { session.sendWheelUp() }
+                    NSLog("[scrollback] wheel up x\(ticks) (ready=\(session.isReady))")
                 } else if ticks < 0 {
                     for _ in 0..<(-ticks) { session.sendWheelDown() }
+                    NSLog("[scrollback] wheel down x\(-ticks) (ready=\(session.isReady))")
                 }
                 emittedScroll += CGFloat(ticks) * scrollStep
             case .ended, .cancelled, .failed:
+                NSLog("[scrollback] pan ended state=\(gesture.state.rawValue)")
                 emittedScroll = 0
             default:
                 break
