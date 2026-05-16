@@ -129,6 +129,9 @@ struct ListView: View {
                 }
             }
             .listStyle(.plain)
+            .refreshable {
+                await appState.refreshList()
+            }
             .transition(.opacity)
         }
     }
