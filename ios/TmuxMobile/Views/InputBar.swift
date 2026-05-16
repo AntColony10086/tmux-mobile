@@ -85,8 +85,6 @@ struct InputBar: View {
         .background(Color.red.opacity(0.08))
     }
 
-    /// Drag handle stub. Phase 3 wires this up to floating-mode gestures;
-    /// for Phase 2 it's just a visible affordance with no behaviour.
     private var handle: some View {
         Image(systemName: "line.3.horizontal")
             .font(.system(size: 18, weight: .medium))
@@ -94,6 +92,24 @@ struct InputBar: View {
             .frame(width: 32, height: 32)
             .contentShape(Rectangle())
             .accessibilityLabel("Input bar handle")
+            .gesture(
+                // Long-press (0.3s) then drag → floating mode at finger position.
+                LongPressGesture(minimumDuration: 0.3)
+                    .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+                    .onChanged { value in
+                        if case .second(true, let drag?) = value {
+                            appState.config.inputBarMode = .floating(origin: drag.location)
+                        }
+                    }
+            )
+            .simultaneousGesture(
+                // Double-tap → re-dock.
+                TapGesture(count: 2).onEnded {
+                    if case .floating = appState.config.inputBarMode {
+                        appState.config.inputBarMode = .docked
+                    }
+                }
+            )
     }
 
     private func send() {
