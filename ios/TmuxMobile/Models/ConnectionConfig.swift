@@ -51,6 +51,13 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
     /// lines arrive (only if the user is already at the bottom). When false,
     /// the user must tap the "↓ N new lines" pill to follow. Default: off.
     var autoScrollToBottom: Bool
+    /// When true, tapping the input bar text field brings up the soft
+    /// keyboard (standard iOS behaviour). When false, tapping the field is
+    /// suppressed — the user must press the dedicated keyboard toggle
+    /// button to open the keyboard. Useful when mostly using voice input
+    /// and don't want the keyboard popping up on accidental taps. Default:
+    /// false (button-controlled), matching the voice-first workflow.
+    var tapToShowKeyboard: Bool
     /// How many tmux sessions to keep "warm" (SSH PTY attached but not in the
     /// foreground) so switching among them is instant. Includes the currently
     /// active one.
@@ -91,6 +98,7 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         speechLocale: "en-US",
         autoEnter: true,
         autoScrollToBottom: false,
+        tapToShowKeyboard: false,
         maxWarmSessions: 3,
         inputBarKeys: defaultInputBarKeys
     )
@@ -130,13 +138,14 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         speechLocale = (try? c.decode(String.self, forKey: .speechLocale)) ?? d.speechLocale
         autoEnter = (try? c.decode(Bool.self, forKey: .autoEnter)) ?? d.autoEnter
         autoScrollToBottom = (try? c.decode(Bool.self, forKey: .autoScrollToBottom)) ?? d.autoScrollToBottom
+        tapToShowKeyboard = (try? c.decode(Bool.self, forKey: .tapToShowKeyboard)) ?? d.tapToShowKeyboard
         maxWarmSessions = (try? c.decode(Int.self, forKey: .maxWarmSessions)) ?? d.maxWarmSessions
         inputBarKeys = (try? c.decode([CustomKey].self, forKey: .inputBarKeys)) ?? d.inputBarKeys
     }
 
     init(host: String, port: Int, username: String, historyTail: Int,
          speechLocale: String, autoEnter: Bool, autoScrollToBottom: Bool,
-         maxWarmSessions: Int, inputBarKeys: [CustomKey]) {
+         tapToShowKeyboard: Bool, maxWarmSessions: Int, inputBarKeys: [CustomKey]) {
         self.host = host
         self.port = port
         self.username = username
@@ -144,6 +153,7 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         self.speechLocale = speechLocale
         self.autoEnter = autoEnter
         self.autoScrollToBottom = autoScrollToBottom
+        self.tapToShowKeyboard = tapToShowKeyboard
         self.maxWarmSessions = maxWarmSessions
         self.inputBarKeys = inputBarKeys
     }

@@ -59,6 +59,10 @@ struct InputBar: View {
     @Environment(AppState.self) private var appState
     @State private var speech = SpeechRecognizer()
     @FocusState private var fieldFocused: Bool
+    /// Set true when the user explicitly opens the keyboard via the
+    /// dedicated button so the next focus-change isn't suppressed. Cleared
+    /// once consumed.
+    @State private var userOpenedKeyboard: Bool = false
 
     private var canSend: Bool {
         appState.activeTerminal != nil && !appState.inputText.isEmpty
@@ -74,6 +78,7 @@ struct InputBar: View {
             specialKeysRow
             Divider()
             HStack(spacing: 8) {
+                keyboardToggleButton
                 TextField("Type a command…",
                           text: $bindableAppState.inputText,
                           axis: .vertical)
@@ -89,6 +94,19 @@ struct InputBar: View {
                     )
                     .disabled(appState.activeTerminal == nil)
                     .onSubmit { send() }
+                    .onChange(of: fieldFocused) { _, newValue in
+                        if newValue {
+                            // Just gained focus. If config says taps don't
+                            // pop the keyboard and the user didn't click the
+                            // dedicated keyboard button, suppress.
+                            if !userOpenedKeyboard && !appState.config.tapToShowKeyboard {
+                                fieldFocused = false
+                            }
+                            userOpenedKeyboard = false
+                        } else {
+                            userOpenedKeyboard = false
+                        }
+                    }
 
                 MicButton(
                     enabled: appState.activeTerminal != nil,
@@ -116,6 +134,26 @@ struct InputBar: View {
             .padding(.vertical, 8)
             .background(Color(.systemBackground))
         }
+    }
+
+    private var keyboardToggleButton: some View {
+        Button {
+            if fieldFocused {
+                fieldFocused = false
+            } else {
+                userOpenedKeyboard = true
+                fieldFocused = true
+            }
+        } label: {
+            Image(systemName: fieldFocused ? "keyboard.chevron.compact.down" : "keyboard")
+                .font(.system(size: 20))
+                .foregroundStyle(fieldFocused ? Color.accentColor : Color.secondary)
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(appState.activeTerminal == nil)
+        .accessibilityLabel(fieldFocused ? "Hide keyboard" : "Show keyboard")
     }
 
     private var specialKeysRow: some View {
