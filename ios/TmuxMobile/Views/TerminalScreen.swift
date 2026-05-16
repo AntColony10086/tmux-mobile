@@ -16,6 +16,13 @@ import SwiftUI
 struct TerminalScreen: View {
     @Environment(AppState.self) private var appState
 
+    /// Diagnostic HUD: most recent swipe event from any TerminalHostView.
+    /// Auto-clears 2 seconds after the last update. Lets us see in-app
+    /// whether the pan gesture is firing and whether wheel events are
+    /// being emitted, without needing Console.app.
+    @State private var swipeHUD: String = ""
+    @State private var swipeHUDClearTask: Task<Void, Never>?
+
     var body: some View {
         VStack(spacing: 0) {
             if let activeId = appState.activeTerminalId,
@@ -33,7 +40,10 @@ struct TerminalScreen: View {
                     if let terminal = appState.warmTerminals[id] {
                         TerminalHostView(
                             session: terminal,
-                            isActive: id == appState.activeTerminalId
+                            isActive: id == appState.activeTerminalId,
+                            onSwipeEvent: { msg in
+                                updateSwipeHUD(msg)
+                            }
                         )
                         .id(id)
                         .opacity(id == appState.activeTerminalId ? 1 : 0)
@@ -45,8 +55,32 @@ struct TerminalScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             InputBar()
         }
+        .overlay(alignment: .topTrailing) {
+            if !swipeHUD.isEmpty {
+                Text(swipeHUD)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.black.opacity(0.75))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .padding(.top, 60)
+                    .padding(.trailing, 12)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .topLeading) {
             ArcSwitcherOverlay()
+        }
+    }
+
+    private func updateSwipeHUD(_ msg: String) {
+        swipeHUD = msg
+        swipeHUDClearTask?.cancel()
+        swipeHUDClearTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if !Task.isCancelled { swipeHUD = "" }
         }
     }
 }

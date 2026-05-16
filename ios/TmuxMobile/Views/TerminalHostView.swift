@@ -26,6 +26,10 @@ import UIKit
 struct TerminalHostView: UIViewRepresentable {
     let session: TerminalSession
     let isActive: Bool
+    /// Called when a scrollback swipe fires, so the parent can surface a HUD
+    /// for visual diagnosis (gesture firing? wheel events emitted?). The
+    /// payload is a short human-readable string like "wheel up x3".
+    var onSwipeEvent: ((String) -> Void)? = nil
 
     func makeUIView(context: Context) -> TerminalView {
         let view = TerminalView()
@@ -45,6 +49,10 @@ struct TerminalHostView: UIViewRepresentable {
         // doesn't affect SwiftTerm's display — scrollback lives in the
         // terminal buffer, not in the scroll view's contentOffset.
         view.isScrollEnabled = false
+        // Defensively disable the built-in pan recognizer too. Belt and
+        // suspenders: even with isScrollEnabled=false there have been
+        // historical iOS versions where the recognizer still recognizes.
+        view.panGestureRecognizer.isEnabled = false
         // Slightly larger default font than SwiftTerm's tiny default —
         // legible on iPad without being absurd on iPhone.
         view.font = UIFont(name: "Menlo-Regular", size: 13)
@@ -56,7 +64,18 @@ struct TerminalHostView: UIViewRepresentable {
 
         context.coordinator.session = session
         context.coordinator.terminalView = view
+        context.coordinator.onSwipeEvent = onSwipeEvent
         context.coordinator.installScrollbackGesture(on: view)
+
+        // Diagnostic: dump every gesture recognizer the view ends up with.
+        // Lets us see in Console.app whether our pan is on the list and
+        // whether SwiftTerm sneaked in anything unexpected.
+        DispatchQueue.main.async {
+            let names = (view.gestureRecognizers ?? []).map { gr -> String in
+                "\(type(of: gr))(enabled=\(gr.isEnabled))"
+            }
+            NSLog("[scrollback] gestures on TerminalView: \(names.joined(separator: ", "))")
+        }
 
         session.onBytes = { [weak view] data in
             guard let view else { return }
@@ -96,12 +115,11 @@ struct TerminalHostView: UIViewRepresentable {
     final class Coordinator: NSObject, TerminalViewDelegate, UIGestureRecognizerDelegate {
         weak var session: TerminalSession?
         weak var terminalView: TerminalView?
+        var onSwipeEvent: ((String) -> Void)?
         private var didStartSession = false
 
-        /// How many points of finger travel equal one tmux wheel tick. The
-        /// user's tmux config throttles wheel events to 1 page per 350ms
-        /// anyway, so a larger step here keeps us comfortably under that.
-        private let scrollStep: CGFloat = 40
+        /// How many points of finger travel equal one tmux wheel tick.
+        private let scrollStep: CGFloat = 25
 
         /// Cumulative vertical translation already converted to wheel events
         /// during the current pan. Reset on .began / .ended.
@@ -111,6 +129,9 @@ struct TerminalHostView: UIViewRepresentable {
             let pan = UIPanGestureRecognizer(target: self, action: #selector(handleScrollbackPan(_:)))
             pan.delegate = self
             pan.maximumNumberOfTouches = 1
+            // Don't cancel SwiftTerm's own touch handling (tap / long-press
+            // for selection). Just observe pan motion alongside.
+            pan.cancelsTouchesInView = false
             view.addGestureRecognizer(pan)
         }
 
@@ -120,6 +141,7 @@ struct TerminalHostView: UIViewRepresentable {
             case .began:
                 emittedScroll = 0
                 NSLog("[scrollback] pan began")
+                onSwipeEvent?("pan began")
             case .changed:
                 let y = gesture.translation(in: view).y
                 let delta = y - emittedScroll
@@ -129,9 +151,11 @@ struct TerminalHostView: UIViewRepresentable {
                     // Finger moved down → reveal older content (wheel up).
                     for _ in 0..<ticks { session.sendWheelUp() }
                     NSLog("[scrollback] wheel up x\(ticks) (ready=\(session.isReady))")
+                    onSwipeEvent?("↑ wheel up x\(ticks) ready=\(session.isReady)")
                 } else if ticks < 0 {
                     for _ in 0..<(-ticks) { session.sendWheelDown() }
                     NSLog("[scrollback] wheel down x\(-ticks) (ready=\(session.isReady))")
+                    onSwipeEvent?("↓ wheel down x\(-ticks) ready=\(session.isReady)")
                 }
                 emittedScroll += CGFloat(ticks) * scrollStep
             case .ended, .cancelled, .failed:
