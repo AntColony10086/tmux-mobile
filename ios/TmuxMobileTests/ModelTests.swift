@@ -65,40 +65,18 @@ final class ModelTests: XCTestCase {
         XCTAssertFalse(c.isUsable)
     }
 
-    func testConnectionConfigDefaultsInputBarMode() {
-        XCTAssertEqual(ConnectionConfig.defaults.inputBarMode, .docked)
-    }
-
-    func testConnectionConfigInputBarModeRoundtrip() throws {
-        var c = ConnectionConfig.defaults
-        c.inputBarMode = .docked
-        let data = try JSONEncoder().encode(c)
-        let decoded = try JSONDecoder().decode(ConnectionConfig.self, from: data)
-        XCTAssertEqual(decoded.inputBarMode, .docked)
-    }
-
-    func testConnectionConfigDecodeMissingInputBarModeFallsBackToDocked() throws {
-        // Older config files won't have the field.
+    func testConnectionConfigDecodeIgnoresUnknownFields() throws {
+        // Older saved configs may still have `inputBarMode` in their JSON.
+        // JSONDecoder ignores unknown keys by default — verify a known good
+        // config still loads cleanly with that legacy field present.
         let json = """
         {"host":"x","port":22,"username":"u","historyTail":2000,
-         "speechLocale":"en-US","autoEnter":true,"autoScrollToBottom":false}
+         "speechLocale":"en-US","autoEnter":true,"autoScrollToBottom":false,
+         "inputBarMode":{"kind":"docked"}}
         """
         let data = json.data(using: .utf8)!
         let decoded = try JSONDecoder().decode(ConnectionConfig.self, from: data)
-        XCTAssertEqual(decoded.inputBarMode, .docked)
-    }
-
-    func testInputBarModeFloatingRoundtrip() throws {
-        let mode: InputBarMode = .floating(origin: CGPoint(x: 120.5, y: 420))
-        let data = try JSONEncoder().encode(mode)
-        let decoded = try JSONDecoder().decode(InputBarMode.self, from: data)
-        XCTAssertEqual(decoded, mode)
-    }
-
-    func testInputBarModeDockedRoundtrip() throws {
-        let mode: InputBarMode = .docked
-        let data = try JSONEncoder().encode(mode)
-        let decoded = try JSONDecoder().decode(InputBarMode.self, from: data)
-        XCTAssertEqual(decoded, mode)
+        XCTAssertEqual(decoded.host, "x")
+        XCTAssertEqual(decoded.port, 22)
     }
 }

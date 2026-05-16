@@ -18,6 +18,10 @@ struct TerminalHostView: UIViewRepresentable {
         view.terminalDelegate = context.coordinator
         view.backgroundColor = .black
         view.layer.backgroundColor = UIColor.black.cgColor
+        // We synthesize tmux wheel events ourselves from a SwiftUI swipe
+        // (see TerminalScreen). Letting SwiftTerm forward iOS taps as mouse
+        // button presses would interfere with tmux's pane focus/selection.
+        view.allowMouseReporting = false
         // Slightly larger default font than SwiftTerm's tiny default —
         // legible on iPad without being absurd on iPhone.
         view.font = UIFont(name: "Menlo-Regular", size: 13)

@@ -1,53 +1,5 @@
 import Foundation
 
-/// Where the input bar lives inside TerminalScreen.
-enum InputBarMode: Equatable, Sendable {
-    case docked
-    /// `origin` is the bar's centre point in screen coordinates
-    /// (matches SwiftUI's `.position(x:y:)` semantics).
-    case floating(origin: CGPoint)
-}
-
-// CGPoint isn't Codable out of the box, and the associated value makes
-// auto-synthesis impossible anyway. Manual Codable:
-extension InputBarMode: Codable {
-    private enum Kind: String, Codable {
-        case docked
-        case floating
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case kind
-        case x
-        case y
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let kind = try c.decode(Kind.self, forKey: .kind)
-        switch kind {
-        case .docked:
-            self = .docked
-        case .floating:
-            let x = try c.decode(Double.self, forKey: .x)
-            let y = try c.decode(Double.self, forKey: .y)
-            self = .floating(origin: CGPoint(x: x, y: y))
-        }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        switch self {
-        case .docked:
-            try c.encode(Kind.docked, forKey: .kind)
-        case .floating(let origin):
-            try c.encode(Kind.floating, forKey: .kind)
-            try c.encode(Double(origin.x), forKey: .x)
-            try c.encode(Double(origin.y), forKey: .y)
-        }
-    }
-}
-
 /// User-configurable connection + behaviour settings.
 struct ConnectionConfig: Codable, Equatable, Sendable {
     var host: String
@@ -61,7 +13,6 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
     /// lines arrive (only if the user is already at the bottom). When false,
     /// the user must tap the "↓ N new lines" pill to follow. Default: off.
     var autoScrollToBottom: Bool
-    var inputBarMode: InputBarMode
 
     static let defaults = ConnectionConfig(
         host: "",
@@ -70,8 +21,7 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         historyTail: 2000,
         speechLocale: "en-US",
         autoEnter: true,
-        autoScrollToBottom: false,
-        inputBarMode: .docked
+        autoScrollToBottom: false
     )
 
     /// Validates the user-entered config to determine whether a connection attempt can even be made.
@@ -109,12 +59,10 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         speechLocale = (try? c.decode(String.self, forKey: .speechLocale)) ?? d.speechLocale
         autoEnter = (try? c.decode(Bool.self, forKey: .autoEnter)) ?? d.autoEnter
         autoScrollToBottom = (try? c.decode(Bool.self, forKey: .autoScrollToBottom)) ?? d.autoScrollToBottom
-        inputBarMode = (try? c.decode(InputBarMode.self, forKey: .inputBarMode)) ?? d.inputBarMode
     }
 
     init(host: String, port: Int, username: String, historyTail: Int,
-         speechLocale: String, autoEnter: Bool, autoScrollToBottom: Bool,
-         inputBarMode: InputBarMode) {
+         speechLocale: String, autoEnter: Bool, autoScrollToBottom: Bool) {
         self.host = host
         self.port = port
         self.username = username
@@ -122,6 +70,5 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         self.speechLocale = speechLocale
         self.autoEnter = autoEnter
         self.autoScrollToBottom = autoScrollToBottom
-        self.inputBarMode = inputBarMode
     }
 }

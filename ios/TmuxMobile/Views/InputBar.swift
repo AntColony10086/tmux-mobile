@@ -1,37 +1,9 @@
 import SwiftUI
 import UIKit
-import Combine
 
-/// Lightweight publisher of the soft keyboard's top Y in screen coords,
-/// or .infinity when the keyboard is hidden.
-final class KeyboardObserver: ObservableObject {
-    @Published var topY: CGFloat = .infinity
-
-    private var cancellables = Set<AnyCancellable>()
-
-    init() {
-        let willShow = NotificationCenter.default
-            .publisher(for: UIResponder.keyboardWillShowNotification)
-            .map { note -> CGFloat in
-                guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
-                else { return .infinity }
-                return frame.origin.y
-            }
-        let willHide = NotificationCenter.default
-            .publisher(for: UIResponder.keyboardWillHideNotification)
-            .map { _ in CGFloat.infinity }
-        willShow.merge(with: willHide)
-            .receive(on: RunLoop.main)
-            .assign(to: \.topY, on: self)
-            .store(in: &cancellables)
-    }
-}
-
-/// Persistent input bar for the live terminal.
+/// Persistent docked input bar for the live terminal.
 ///
-/// Phase 2 ships docked-at-bottom only. Phase 3 will add a floating mode
-/// driven by a drag handle. The composition state lives on `AppState.inputText`
-/// so it survives view rebuilds.
+/// Composition state lives on `AppState.inputText` so it survives view rebuilds.
 ///
 /// Send semantics: writes the text (with `\n` if `config.autoEnter`) into the
 /// active PTY, then clears the field. Voice (hold-to-talk) APPENDS the
@@ -53,7 +25,6 @@ struct InputBar: View {
             }
             Divider()
             HStack(spacing: 8) {
-                handle
                 TextField("Type a command…",
                           text: $bindableAppState.inputText,
                           axis: .vertical)
@@ -110,33 +81,6 @@ struct InputBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
         .background(Color.red.opacity(0.08))
-    }
-
-    private var handle: some View {
-        Image(systemName: "line.3.horizontal")
-            .font(.system(size: 18, weight: .medium))
-            .foregroundStyle(.tertiary)
-            .frame(width: 32, height: 32)
-            .contentShape(Rectangle())
-            .accessibilityLabel("Input bar handle")
-            .gesture(
-                // Long-press (0.3s) then drag → floating mode at finger position.
-                LongPressGesture(minimumDuration: 0.3)
-                    .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
-                    .onChanged { value in
-                        if case .second(true, let drag?) = value {
-                            appState.config.inputBarMode = .floating(origin: drag.location)
-                        }
-                    }
-            )
-            .simultaneousGesture(
-                // Double-tap → re-dock.
-                TapGesture(count: 2).onEnded {
-                    if case .floating = appState.config.inputBarMode {
-                        appState.config.inputBarMode = .docked
-                    }
-                }
-            )
     }
 
     private func send() {

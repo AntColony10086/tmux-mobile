@@ -144,6 +144,19 @@ final class TerminalSession {
         Task { try? await outbound.write(buf) }
     }
 
+    /// Synthesize a wheel-up mouse event for tmux. Coords (1,1) target the
+    /// top-left of the active pane — tmux only cares which pane owns the
+    /// coordinate, not the exact cell. With `mouse on`, tmux maps this to its
+    /// configured wheel-up binding (in our user's config, throttled page-up).
+    func sendWheelUp() {
+        write(ArraySlice(Array("\u{1B}[<64;1;1M".utf8)))
+    }
+
+    /// Synthesize a wheel-down mouse event for tmux. See `sendWheelUp`.
+    func sendWheelDown() {
+        write(ArraySlice(Array("\u{1B}[<65;1;1M".utf8)))
+    }
+
     /// Push a window-size change to the remote PTY (SSH WINDOW_CHANGE message).
     func resize(cols: Int, rows: Int) {
         guard cols > 0, rows > 0 else { return }
