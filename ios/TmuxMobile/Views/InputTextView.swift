@@ -16,6 +16,36 @@ final class HiddenKeyboardInputView: UIView {
     override var intrinsicContentSize: CGSize { .zero }
 }
 
+/// UITextView subclass that reports only a height (never a width) via
+/// `intrinsicContentSize`. The default UITextView lets text widen the
+/// view's intrinsic width too, which in our SwiftUI HStack would stretch
+/// the whole input bar horizontally as the user types past the visible
+/// width. We want the view's width to be whatever SwiftUI gives it (the
+/// HStack's flexible slot), and only its height to follow content.
+final class AutoResizingTextView: UITextView {
+    var maxAutoHeight: CGFloat = 120
+
+    override var intrinsicContentSize: CGSize {
+        if isScrollEnabled {
+            return CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric)
+        }
+        let width = bounds.width
+        guard width > 0 else {
+            return CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric)
+        }
+        let needed = sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        return CGSize(width: UIView.noIntrinsicMetric, height: min(needed, maxAutoHeight))
+    }
+
+    override var bounds: CGRect {
+        didSet {
+            if !isScrollEnabled && oldValue.width != bounds.width {
+                invalidateIntrinsicContentSize()
+            }
+        }
+    }
+}
+
 /// SwiftUI wrapper around UITextView that decouples first-responder state
 /// from soft-keyboard visibility:
 ///   - Always first responder when `isActive`, so the caret is visible
@@ -41,13 +71,15 @@ struct InputTextView: UIViewRepresentable {
     let interceptKey: (String) -> Bool
 
     func makeUIView(context: Context) -> UITextView {
-        let tv = UITextView()
+        let tv = AutoResizingTextView()
+        tv.maxAutoHeight = maxHeight
         tv.delegate = context.coordinator
         tv.font = UIFont.preferredFont(forTextStyle: .body)
         tv.adjustsFontForContentSizeCategory = true
         tv.backgroundColor = .clear
         tv.textContainerInset = UIEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
         tv.textContainer.lineFragmentPadding = 0
+        tv.textContainer.widthTracksTextView = true
         tv.returnKeyType = .send
         tv.text = text
         tv.isScrollEnabled = false
@@ -57,6 +89,11 @@ struct InputTextView: UIViewRepresentable {
         tv.smartQuotesType = .no
         tv.smartInsertDeleteType = .no
         tv.inputAccessoryView = nil
+        // Don't let UITextView fight SwiftUI for horizontal sizing — its
+        // intrinsicContentSize already reports noIntrinsicMetric for width,
+        // and these priorities make sure SwiftUI's parent layout decides.
+        tv.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        tv.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         applyInputView(to: tv)
 
@@ -72,6 +109,9 @@ struct InputTextView: UIViewRepresentable {
         // Refresh coordinator's snapshot of the View struct so its delegate
         // callbacks see the latest closures / bindings.
         context.coordinator.parent = self
+        if let atv = tv as? AutoResizingTextView {
+            atv.maxAutoHeight = maxHeight
+        }
 
         if tv.text != text {
             tv.text = text

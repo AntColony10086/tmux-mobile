@@ -135,7 +135,7 @@ struct InputBar: View {
                 }
             )
         }
-        .frame(minHeight: 36, maxHeight: 120)
+        .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 120, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 18)
                 .fill(Color(.secondarySystemBackground))
