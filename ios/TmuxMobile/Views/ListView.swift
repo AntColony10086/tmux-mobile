@@ -7,12 +7,8 @@ import SwiftUI
 ///   - Expanded (`appState.expandedSessionId == id`): the chosen row is
 ///     replaced by `TerminalScreen`, which hosts the live `TerminalHostView`
 ///     plus a `TerminalHeader` with the `←` back affordance.
-///
-/// The selected row uses `matchedGeometryEffect` so its frame interpolates
-/// smoothly from its position in the list to the top of the expanded layout.
 struct ListView: View {
     @Environment(AppState.self) private var appState
-    @Namespace private var rowNamespace
 
     /// Drives the "create new session" sheet.
     @State private var showCreateSheet = false
@@ -100,7 +96,6 @@ struct ListView: View {
             List {
                 ForEach(appState.sessions) { session in
                     SessionRow(session: session, isExpanded: false)
-                        .matchedGeometryEffect(id: rowID(session.id), in: rowNamespace, isSource: true)
                         .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
                         .contentShape(Rectangle())
                         .onTapGesture {
@@ -142,36 +137,15 @@ struct ListView: View {
 
     @ViewBuilder
     private func expandedLayout(for session: TmuxSession) -> some View {
-        VStack(spacing: 0) {
-            SessionRow(session: session, isExpanded: true)
-                .matchedGeometryEffect(id: rowID(session.id), in: rowNamespace, isSource: true)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(Color(.systemBackground))
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    appState.collapseSession()
-                }
-                .overlay(alignment: .bottom) {
-                    Divider()
-                }
-            if let terminal = appState.activeTerminal, terminal.sessionId == session.id {
-                TerminalHostView(session: terminal)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.black)
-                    .transition(.opacity)
-            } else {
-                // Brief gap between expandSession() and AppState wiring up the
-                // TerminalSession on the next runloop. Show a black canvas so
-                // the screen doesn't flash.
-                Color.black
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+        if let terminal = appState.activeTerminal, terminal.sessionId == session.id {
+            TerminalScreen(session: session, terminal: terminal)
+                .transition(.opacity)
+        } else {
+            // Brief gap between expandSession() and AppState wiring up the
+            // TerminalSession. Show black so there's no flash.
+            Color.black.transition(.opacity)
         }
-        .transition(.opacity)
     }
-
-    private func rowID(_ id: Int) -> String { "session-row-\(id)" }
 
     // MARK: - Header
 
