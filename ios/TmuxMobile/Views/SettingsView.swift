@@ -340,7 +340,7 @@ private struct AddCustomKeySheet: View {
         switch mode {
         case .preset:
             guard let p = selectedPreset else { return }
-            onAdd(CustomKey(label: p.label, bytes: p.bytes))
+            onAdd(CustomKey(label: p.label, bytes: p.bytes, isCtrlModifier: p.isCtrlModifier))
         case .custom:
             guard let bytes = parsedBytes else { return }
             let trimmed = label.trimmingCharacters(in: .whitespaces)
@@ -370,6 +370,7 @@ private struct AddCustomKeySheet: View {
 private struct PresetKey: Identifiable, Hashable {
     var label: String
     var bytes: [UInt8]
+    var isCtrlModifier: Bool = false
     var id: String { label }
 }
 
@@ -396,6 +397,7 @@ private enum PresetCategory: CaseIterable, Identifiable {
             return [
                 PresetKey(label: "Esc", bytes: [0x1B]),
                 PresetKey(label: "Tab", bytes: [0x09]),
+                PresetKey(label: "Ctrl", bytes: [], isCtrlModifier: true),
                 PresetKey(label: "Enter", bytes: [0x0D]),
                 PresetKey(label: "Space", bytes: [0x20]),
                 PresetKey(label: "Backspace", bytes: [0x7F]),

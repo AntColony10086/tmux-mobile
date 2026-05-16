@@ -122,7 +122,7 @@ struct InputBar: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(appState.config.inputBarKeys) { key in
-                    specialKey(key.label, bytes: key.bytes)
+                    specialKey(key)
                 }
             }
             .padding(.horizontal, 12)
@@ -131,21 +131,28 @@ struct InputBar: View {
         .background(Color(.systemBackground))
     }
 
-    private func specialKey(_ title: String, bytes: [UInt8]) -> some View {
-        Button {
-            sendBytes(bytes)
+    private func specialKey(_ key: CustomKey) -> some View {
+        let armed = key.isCtrlModifier && appState.ctrlArmed
+        return Button {
+            if key.isCtrlModifier {
+                appState.toggleCtrl()
+            } else {
+                sendBytes(key.bytes)
+            }
         } label: {
-            Text(title)
+            Text(key.label)
                 .font(.system(size: 14, weight: .medium, design: .monospaced))
-                .foregroundStyle(.primary)
+                .foregroundStyle(armed ? Color.white : Color.primary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Color(.tertiarySystemFill))
+                .background(armed ? Color.accentColor : Color(.tertiarySystemFill))
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
         .disabled(appState.activeTerminal == nil)
-        .accessibilityLabel("Send \(title)")
+        .accessibilityLabel(key.isCtrlModifier
+            ? (armed ? "Ctrl armed — type a letter to send Ctrl+letter, tap again to disarm" : "Arm Ctrl modifier")
+            : "Send \(key.label)")
     }
 
     private func sendBytes(_ bytes: [UInt8]) {

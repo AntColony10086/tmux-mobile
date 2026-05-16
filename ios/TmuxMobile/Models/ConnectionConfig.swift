@@ -7,12 +7,34 @@ import Foundation
 struct CustomKey: Codable, Equatable, Identifiable, Hashable, Sendable {
     var id: UUID
     var label: String
+    /// Bytes written to the active PTY on tap. Empty for sticky-modifier
+    /// keys (those use `isCtrlModifier` instead).
     var bytes: [UInt8]
+    /// When true, the key behaves like a sticky Ctrl modifier — tap it,
+    /// then the next character typed on the soft keyboard is sent as
+    /// Ctrl+character (e.g. tap Ctrl, type "a", sends Ctrl-A / 0x01).
+    /// SwiftTerm auto-resets after the next keystroke, fires the
+    /// `.terminalViewControlModifierReset` notification, and we mirror
+    /// the disarm state on AppState.
+    var isCtrlModifier: Bool
 
-    init(id: UUID = UUID(), label: String, bytes: [UInt8]) {
+    init(id: UUID = UUID(), label: String, bytes: [UInt8], isCtrlModifier: Bool = false) {
         self.id = id
         self.label = label
         self.bytes = bytes
+        self.isCtrlModifier = isCtrlModifier
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, label, bytes, isCtrlModifier
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        label = try c.decode(String.self, forKey: .label)
+        bytes = (try? c.decode([UInt8].self, forKey: .bytes)) ?? []
+        isCtrlModifier = (try? c.decode(Bool.self, forKey: .isCtrlModifier)) ?? false
     }
 }
 
@@ -45,6 +67,7 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
     static let defaultInputBarKeys: [CustomKey] = [
         CustomKey(label: "Esc", bytes: [0x1B]),
         CustomKey(label: "Tab", bytes: [0x09]),
+        CustomKey(label: "Ctrl", bytes: [], isCtrlModifier: true),
         CustomKey(label: "←", bytes: [0x1B, 0x5B, 0x44]),
         CustomKey(label: "↓", bytes: [0x1B, 0x5B, 0x42]),
         CustomKey(label: "↑", bytes: [0x1B, 0x5B, 0x41]),
