@@ -40,6 +40,22 @@ struct InputBar: View {
                     )
                     .disabled(appState.activeTerminal == nil)
                     .onSubmit { send() }
+                    // Force the current first responder (typically the
+                    // SwiftTerm view, which has its own 48pt
+                    // inputAccessoryView) to resign before this TextField
+                    // takes focus. Without this, the SwiftUI keyboard-
+                    // avoidance recalculates mid-swap and the input bar
+                    // briefly disappears off-screen.
+                    .simultaneousGesture(
+                        TapGesture().onEnded {
+                            if !fieldFocused {
+                                UIApplication.shared.sendAction(
+                                    #selector(UIResponder.resignFirstResponder),
+                                    to: nil, from: nil, for: nil
+                                )
+                            }
+                        }
+                    )
 
                 MicButton(
                     enabled: appState.activeTerminal != nil,

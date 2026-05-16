@@ -252,7 +252,10 @@ final class AppState {
     /// yet, or the text is empty.
     func sendInputToActiveTerminal() {
         guard let t = activeTerminal, t.isReady, !inputText.isEmpty else { return }
-        let payload = config.autoEnter ? inputText + "\n" : inputText
+        // Use CR (0x0D), not LF — CR is what the Enter key sends, and the PTY
+        // line discipline maps it to "submit". LF on a raw PTY shows up as a
+        // bare newline inside whatever's running (shell, vim, ssh, ...).
+        let payload = config.autoEnter ? inputText + "\r" : inputText
         t.write(ArraySlice(Array(payload.utf8)))
         inputText = ""
     }
