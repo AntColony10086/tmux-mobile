@@ -33,6 +33,10 @@ struct TerminalHostView: UIViewRepresentable {
         view.terminalDelegate = context.coordinator
         view.backgroundColor = .black
         view.layer.backgroundColor = UIColor.black.cgColor
+        // Brighter default text. SwiftTerm's stock foreground is a dim
+        // off-white; pure white is more legible against the black bg.
+        view.nativeForegroundColor = .white
+        view.nativeBackgroundColor = .black
         // We synthesize tmux wheel events ourselves from a UIPan gesture
         // (see installScrollbackGesture below). Letting SwiftTerm forward
         // iOS taps as mouse button presses would interfere with tmux's

@@ -140,7 +140,36 @@ struct InputBar: View {
             RoundedRectangle(cornerRadius: 18)
                 .fill(Color(.secondarySystemBackground))
         )
+        .overlay(alignment: .topTrailing) {
+            if !appState.inputText.isEmpty {
+                Button {
+                    backspaceInputText()
+                } label: {
+                    Image(systemName: "delete.left.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .padding(8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Delete previous character")
+            }
+        }
         .disabled(appState.activeTerminal == nil)
+    }
+
+    /// Delete one character to the left of the caret in the input text
+    /// (does not write anything to the PTY). Operates on Character
+    /// (grapheme cluster) units so emoji are removed as a unit.
+    private func backspaceInputText() {
+        let pos = max(0, min(cursorPosition, (appState.inputText as NSString).length))
+        guard pos > 0 else { return }
+        let ns = appState.inputText as NSString
+        let before = ns.substring(to: pos)
+        let after = ns.substring(from: pos)
+        let trimmed = String(before.dropLast())
+        appState.inputText = trimmed + after
+        cursorPosition = (trimmed as NSString).length
     }
 
     private var keyboardToggleButton: some View {
@@ -181,10 +210,11 @@ struct InputBar: View {
             }
         } label: {
             Text(key.label)
-                .font(.system(size: 14, weight: .medium, design: .monospaced))
+                .font(.system(size: 15, weight: .medium, design: .monospaced))
                 .foregroundStyle(armed ? Color.white : Color.primary)
+                .frame(minWidth: 44)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .padding(.vertical, 7)
                 .background(armed ? Color.accentColor : Color(.tertiarySystemFill))
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         }
