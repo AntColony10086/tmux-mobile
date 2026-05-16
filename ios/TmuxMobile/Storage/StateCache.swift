@@ -1,6 +1,7 @@
 import Foundation
 
-/// On-disk cache of the last successful daemon state, used to render UI while offline.
+/// On-disk cache of the last successful session-list fetch, used to render
+/// UI while offline.
 ///
 /// Layout under `<documents>/TmuxMobileCache/`:
 ///   - sessions.json : `[TmuxSession]`

@@ -3,10 +3,10 @@ import SwiftUI
 /// Main view. Two modes that animate between each other:
 ///
 ///   - Collapsed (`appState.expandedSessionId == nil`): a scrolling list of
-///     session rows, with create/rename/kill affordances.
+///     session rows, with create / rename / kill affordances.
 ///   - Expanded (`appState.expandedSessionId == id`): the chosen row is
-///     pinned at the top and `ConversationView` fills the rest. Tap the
-///     pinned row again to collapse.
+///     replaced by `TerminalScreen`, which hosts the live `TerminalHostView`
+///     plus a `TerminalHeader` with the `←` back affordance.
 ///
 /// The selected row uses `matchedGeometryEffect` so its frame interpolates
 /// smoothly from its position in the list to the top of the expanded layout.

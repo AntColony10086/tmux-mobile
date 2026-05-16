@@ -1,5 +1,3 @@
-import Foundation
-
 /// One tmux session as reported by `tmux list-sessions`.
 ///
 /// Slim model — id, name, attached, windows. The daemon-derived fields
