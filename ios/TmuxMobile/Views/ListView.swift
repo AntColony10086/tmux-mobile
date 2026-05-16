@@ -276,51 +276,31 @@ struct ListView: View {
 
 private struct SessionRow: View {
     let session: TmuxSession
-    /// When true, the row is acting as the pinned header above an expanded
-    /// conversation. Preview lines are hidden (the live conversation below
-    /// makes them redundant) and a chevron points down to hint at collapse.
+    /// Reserved for future use (re-introduce a pinned-header style).
+    /// Currently no visual difference between expanded and collapsed rows
+    /// since the expanded row was replaced by TerminalHeader.
     let isExpanded: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(spacing: 0) {
-                Circle()
-                    .fill(session.status == .outputting ? Color.green : Color.gray.opacity(0.4))
-                    .frame(width: 10, height: 10)
-                    .padding(.top, 8)
-                Spacer(minLength: 0)
+        HStack(spacing: 12) {
+            Text(session.name)
+                .font(.title3.bold())
+                .lineLimit(1)
+            if session.attached {
+                Image(systemName: "person.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(session.name)
-                        .font(.title3.bold())
-                        .lineLimit(1)
-                    if session.attached {
-                        Image(systemName: "person.fill")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Text("\(session.windows)w")
-                        .font(.caption2)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.secondary.opacity(0.15))
-                        .clipShape(Capsule())
-                    Spacer()
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                }
-                if !isExpanded {
-                    ForEach(Array(session.preview.suffix(3).enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.system(size: 13, weight: .regular, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-            }
+            Text("\(session.windows)w")
+                .font(.caption2)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.secondary.opacity(0.15))
+                .clipShape(Capsule())
+            Spacer()
+            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
         }
     }
 }
