@@ -3,9 +3,12 @@ import Observation
 import SwiftUI
 
 /// Current top-level UI state.
+///
+/// Conversation is no longer a separate screen — it's an inline accordion that
+/// expands one row of the list. `expandedSessionId` on AppState tracks which
+/// row is open (nil = collapsed list).
 enum AppScreen: Equatable {
     case list
-    case conversation(sessionId: Int)
     case settings
 }
 
@@ -46,6 +49,9 @@ final class AppState {
     // MARK: - UI state
 
     var screen: AppScreen = .list
+    /// Which session row (if any) is currently expanded into a conversation.
+    /// nil = collapsed list view.
+    var expandedSessionId: Int? = nil
     /// True iff the settings sheet is currently shown.
     var showSettings: Bool = false
 
@@ -202,9 +208,13 @@ final class AppState {
     }
 
     private func applyGetResponse(_ response: GetResponse) async {
-        // Update sessions.
-        self.sessions = response.sessions
-        await StateCache.shared.saveSessions(response.sessions)
+        // Only mutate `sessions` when it actually changed — otherwise SwiftUI
+        // re-renders the whole list every poll cycle (visible as flicker/jump
+        // on the iPad even when the underlying tmux pane is idle).
+        if self.sessions != response.sessions {
+            self.sessions = response.sessions
+            await StateCache.shared.saveSessions(response.sessions)
+        }
         // Check for log rotation on any session.
         for session in response.sessions {
             if let cached = history[session.id], session.logTotalLines < cached.total {
@@ -277,7 +287,17 @@ final class AppState {
     }
 
     private func applyHistory(_ resp: HistoryResponse, for sessionId: Int, replace: Bool) async {
-        var cached = replace ? CachedHistory.empty : (history[sessionId] ?? .empty)
+        let existing = history[sessionId] ?? .empty
+        // No-op poll: nothing to append AND total matches. Skip the assignment
+        // entirely so SwiftUI doesn't repaint the scroll view every second.
+        if !replace && resp.lines.isEmpty && resp.total == existing.total {
+            if !connection.isOnline {
+                connection = .connected
+                reconnectBackoff = 5
+            }
+            return
+        }
+        var cached = replace ? CachedHistory.empty : existing
         if replace {
             cached.lines = resp.lines
         } else {
@@ -345,9 +365,9 @@ final class AppState {
             // Clean up local history cache for this session.
             history.removeValue(forKey: id)
             await StateCache.shared.clearHistory(for: id)
-            // If we were viewing this session, pop back to the list.
-            if case .conversation(let s) = screen, s == id {
-                returnToList()
+            // If we were viewing this session, collapse back to the list.
+            if expandedSessionId == id {
+                collapseSession()
             }
             await pollListOnce()
             return nil
@@ -397,7 +417,7 @@ final class AppState {
         // Refresh on resume.
         if case .connected = connection {
             startListPolling()
-            if case .conversation(let sessionId) = screen {
+            if let sessionId = expandedSessionId {
                 startConversationPolling(sessionId: sessionId)
             }
         } else {
@@ -407,13 +427,15 @@ final class AppState {
 
     // MARK: - Navigation helpers
 
-    func openConversation(_ sessionId: Int) {
-        screen = .conversation(sessionId: sessionId)
+    /// Expand a session row inline into a conversation view.
+    func expandSession(_ sessionId: Int) {
+        expandedSessionId = sessionId
         startConversationPolling(sessionId: sessionId)
     }
 
-    func returnToList() {
+    /// Collapse the currently expanded conversation back to the list.
+    func collapseSession() {
         stopConversationPolling()
-        screen = .list
+        expandedSessionId = nil
     }
 }

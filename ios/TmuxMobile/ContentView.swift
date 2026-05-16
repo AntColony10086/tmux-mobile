@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Root view: switches between State 1 (list) and State 2 (conversation)
-/// and overlays the persistent input bar + offline banner.
+/// Root view: hosts the (always-visible) ListView, which itself accordions
+/// open to show a conversation inline. Persistent input bar + connection
+/// status bar live here so they stay put across expand/collapse.
 struct ContentView: View {
     @Environment(AppState.self) private var appState
 
@@ -12,30 +13,14 @@ struct ContentView: View {
 
             VStack(spacing: 0) {
                 ConnectionStatusBar()
-
-                Group {
-                    switch appState.screen {
-                    case .list:
-                        ListView()
-                    case .conversation(let sessionId):
-                        ConversationView(sessionId: sessionId)
-                    case .settings:
-                        ListView() // placeholder; settings is a sheet
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                InputBar(currentSessionId: currentSessionId)
+                ListView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                InputBar(currentSessionId: appState.expandedSessionId)
             }
         }
         .sheet(isPresented: $bindableAppState.showSettings) {
             SettingsView()
         }
-    }
-
-    private var currentSessionId: Int? {
-        if case .conversation(let id) = appState.screen { return id }
-        return nil
     }
 }
 

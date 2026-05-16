@@ -1,8 +1,18 @@
 import SwiftUI
 
-/// State 1: list of tmux sessions.
+/// Main view. Two modes that animate between each other:
+///
+///   - Collapsed (`appState.expandedSessionId == nil`): a scrolling list of
+///     session rows, with create/rename/kill affordances.
+///   - Expanded (`appState.expandedSessionId == id`): the chosen row is
+///     pinned at the top and `ConversationView` fills the rest. Tap the
+///     pinned row again to collapse.
+///
+/// The selected row uses `matchedGeometryEffect` so its frame interpolates
+/// smoothly from its position in the list to the top of the expanded layout.
 struct ListView: View {
     @Environment(AppState.self) private var appState
+    @Namespace private var rowNamespace
 
     /// Drives the "create new session" sheet.
     @State private var showCreateSheet = false
@@ -20,46 +30,7 @@ struct ListView: View {
             if let crudError {
                 errorBanner(crudError)
             }
-            if appState.sessions.isEmpty {
-                emptyState
-            } else {
-                List {
-                    ForEach(appState.sessions) { session in
-                        SessionRow(session: session)
-                            .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                appState.openConversation(session.id)
-                            }
-                            .contextMenu {
-                                Button {
-                                    renameTarget = session
-                                } label: {
-                                    Label("Rename", systemImage: "pencil")
-                                }
-                                Button(role: .destructive) {
-                                    killTarget = session
-                                } label: {
-                                    Label("Kill session", systemImage: "trash")
-                                }
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    killTarget = session
-                                } label: {
-                                    Label("Kill", systemImage: "trash")
-                                }
-                                Button {
-                                    renameTarget = session
-                                } label: {
-                                    Label("Rename", systemImage: "pencil")
-                                }
-                                .tint(.blue)
-                            }
-                    }
-                }
-                .listStyle(.plain)
-            }
+            content
         }
         .sheet(isPresented: $showCreateSheet) {
             NameInputSheet(
@@ -103,19 +74,114 @@ struct ListView: View {
         }
     }
 
+    // MARK: - Mode switch
+
+    @ViewBuilder
+    private var content: some View {
+        ZStack {
+            if let expandedId = appState.expandedSessionId,
+               let expanded = appState.sessions.first(where: { $0.id == expandedId }) {
+                expandedLayout(for: expanded)
+            } else {
+                collapsedLayout
+            }
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.85),
+                   value: appState.expandedSessionId)
+    }
+
+    // MARK: - Collapsed list
+
+    @ViewBuilder
+    private var collapsedLayout: some View {
+        if appState.sessions.isEmpty {
+            emptyState
+        } else {
+            List {
+                ForEach(appState.sessions) { session in
+                    SessionRow(session: session, isExpanded: false)
+                        .matchedGeometryEffect(id: rowID(session.id), in: rowNamespace, isSource: true)
+                        .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            appState.expandSession(session.id)
+                        }
+                        .contextMenu {
+                            Button {
+                                renameTarget = session
+                            } label: {
+                                Label("Rename", systemImage: "pencil")
+                            }
+                            Button(role: .destructive) {
+                                killTarget = session
+                            } label: {
+                                Label("Kill session", systemImage: "trash")
+                            }
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                killTarget = session
+                            } label: {
+                                Label("Kill", systemImage: "trash")
+                            }
+                            Button {
+                                renameTarget = session
+                            } label: {
+                                Label("Rename", systemImage: "pencil")
+                            }
+                            .tint(.blue)
+                        }
+                }
+            }
+            .listStyle(.plain)
+            .transition(.opacity)
+        }
+    }
+
+    // MARK: - Expanded conversation
+
+    private func expandedLayout(for session: TmuxSession) -> some View {
+        VStack(spacing: 0) {
+            SessionRow(session: session, isExpanded: true)
+                .matchedGeometryEffect(id: rowID(session.id), in: rowNamespace, isSource: true)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(Color(.systemBackground))
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    appState.collapseSession()
+                }
+                .overlay(alignment: .bottom) {
+                    Divider()
+                }
+            ConversationView(sessionId: session.id)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
+        }
+        .transition(.opacity)
+    }
+
+    private func rowID(_ id: Int) -> String { "session-row-\(id)" }
+
+    // MARK: - Header
+
     private var header: some View {
         HStack(spacing: 12) {
-            Text("Sessions")
+            Text(headerTitle)
                 .font(.largeTitle.bold())
             Spacer()
-            Button {
-                showCreateSheet = true
-            } label: {
-                Image(systemName: "plus.circle.fill")
-                    .font(.title2)
+            // Hide the "+" while a conversation is expanded — list-level CRUD
+            // doesn't make sense when the list is hidden.
+            if appState.expandedSessionId == nil {
+                Button {
+                    showCreateSheet = true
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.title2)
+                }
+                .accessibilityLabel("New session")
+                .disabled(!appState.connection.isOnline)
             }
-            .accessibilityLabel("New session")
-            .disabled(!appState.connection.isOnline)
             Button {
                 appState.showSettings = true
             } label: {
@@ -127,6 +193,13 @@ struct ListView: View {
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 4)
+    }
+
+    private var headerTitle: String {
+        if appState.expandedSessionId == nil {
+            return "Sessions"
+        }
+        return ""
     }
 
     private func errorBanner(_ msg: String) -> some View {
@@ -193,6 +266,10 @@ struct ListView: View {
 
 private struct SessionRow: View {
     let session: TmuxSession
+    /// When true, the row is acting as the pinned header above an expanded
+    /// conversation. Preview lines are hidden (the live conversation below
+    /// makes them redundant) and a chevron points down to hint at collapse.
+    let isExpanded: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -220,16 +297,18 @@ private struct SessionRow: View {
                         .background(Color.secondary.opacity(0.15))
                         .clipShape(Capsule())
                     Spacer()
-                    Image(systemName: "chevron.right")
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
-                ForEach(Array(session.preview.suffix(3).enumerated()), id: \.offset) { _, line in
-                    Text(line)
-                        .font(.system(size: 13, weight: .regular, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                if !isExpanded {
+                    ForEach(Array(session.preview.suffix(3).enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.system(size: 13, weight: .regular, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
             }
         }
