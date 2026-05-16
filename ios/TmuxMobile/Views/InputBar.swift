@@ -109,6 +109,7 @@ struct InputBar: View {
                 cursorPosition: $cursorPosition,
                 isActive: appState.activeTerminal != nil,
                 keyboardVisible: keyboardVisible,
+                maxHeight: 120,
                 onSubmit: send,
                 interceptKey: { typed in
                     // Sticky Ctrl: if armed and a single ASCII letter is

@@ -33,6 +33,10 @@ struct InputTextView: UIViewRepresentable {
     @Binding var cursorPosition: Int
     let isActive: Bool
     let keyboardVisible: Bool
+    /// Maximum height (in points) the field can grow to. Once the content
+    /// would exceed this, scrolling is enabled so the field's frame stays
+    /// bounded and SwiftUI's outer .frame(maxHeight:) is respected.
+    let maxHeight: CGFloat
     let onSubmit: () -> Void
     let interceptKey: (String) -> Bool
 
@@ -76,6 +80,7 @@ struct InputTextView: UIViewRepresentable {
         }
 
         applyInputView(to: tv)
+        applyAutoSize(to: tv)
 
         if isActive {
             if !tv.isFirstResponder {
@@ -87,6 +92,23 @@ struct InputTextView: UIViewRepresentable {
             if tv.isFirstResponder {
                 tv.resignFirstResponder()
             }
+        }
+    }
+
+    /// Toggle UITextView's scroll mode based on content height. While the
+    /// content fits within `maxHeight`, isScrollEnabled = false so the view
+    /// auto-sizes via intrinsicContentSize and SwiftUI's layout fits the
+    /// content. Once content exceeds maxHeight, isScrollEnabled = true so
+    /// the view stops growing and scrolls internally — outer SwiftUI
+    /// .frame(maxHeight:) then clamps cleanly.
+    private func applyAutoSize(to tv: UITextView) {
+        let width = tv.bounds.width
+        guard width > 0 else { return }
+        let needed = tv.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let shouldScroll = needed > maxHeight
+        if tv.isScrollEnabled != shouldScroll {
+            tv.isScrollEnabled = shouldScroll
+            tv.invalidateIntrinsicContentSize()
         }
     }
 
@@ -111,6 +133,17 @@ struct InputTextView: UIViewRepresentable {
         func textViewDidChange(_ tv: UITextView) {
             parent.text = tv.text
             parent.cursorPosition = tv.selectedRange.location
+            // Re-evaluate scroll-vs-grow now that content height changed.
+            // SwiftUI will pick up the new intrinsicContentSize on the
+            // next layout pass.
+            let width = tv.bounds.width
+            guard width > 0 else { return }
+            let needed = tv.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+            let shouldScroll = needed > parent.maxHeight
+            if tv.isScrollEnabled != shouldScroll {
+                tv.isScrollEnabled = shouldScroll
+                tv.invalidateIntrinsicContentSize()
+            }
         }
 
         func textViewDidChangeSelection(_ tv: UITextView) {
