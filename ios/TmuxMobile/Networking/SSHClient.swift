@@ -23,15 +23,25 @@ actor SSHTransport {
             return
         }
         await disconnect()
-        let newClient = try await Citadel.SSHClient.connect(
-            host: host,
-            port: port,
-            authenticationMethod: .passwordBased(username: username, password: password),
-            hostKeyValidator: .acceptAnything(),
-            reconnect: .never
-        )
-        client = newClient
-        connectInfo = (host, port, username, password)
+        // Use Citadel's `.all` algorithm set (RSA + DH-group14 + AES128CTR added on top
+        // of NIOSSH defaults) so we work against more permissive sshd configurations.
+        do {
+            let newClient = try await Citadel.SSHClient.connect(
+                host: host,
+                port: port,
+                authenticationMethod: .passwordBased(username: username, password: password),
+                hostKeyValidator: .acceptAnything(),
+                reconnect: .never,
+                algorithms: .all
+            )
+            client = newClient
+            connectInfo = (host, port, username, password)
+        } catch {
+            // Surface the full Swift error description (not just localizedDescription)
+            // so the user can see the underlying NIOSSHError / channel error in the UI.
+            let detailed = "\(type(of: error)): \(String(reflecting: error))"
+            throw SSHError.connectFailed(detailed)
+        }
     }
 
     func disconnect() async {
@@ -53,7 +63,8 @@ actor SSHTransport {
         do {
             buffer = try await client.executeCommand(command)
         } catch {
-            throw SSHError.executionFailed(error.localizedDescription)
+            let detailed = "\(type(of: error)): \(String(reflecting: error))"
+            throw SSHError.executionFailed(detailed)
         }
         let bytes = buffer.getBytes(at: buffer.readerIndex, length: buffer.readableBytes) ?? []
         return String(decoding: bytes, as: UTF8.self)
@@ -62,6 +73,7 @@ actor SSHTransport {
 
 enum SSHError: LocalizedError {
     case notConnected
+    case connectFailed(String)
     case executionFailed(String)
     case malformedJSON(String)
 
@@ -69,6 +81,8 @@ enum SSHError: LocalizedError {
         switch self {
         case .notConnected:
             return "Not connected to SSH host"
+        case .connectFailed(let detail):
+            return "Connect failed: \(detail)"
         case .executionFailed(let detail):
             return "Command failed: \(detail)"
         case .malformedJSON(let detail):

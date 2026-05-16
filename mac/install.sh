@@ -72,10 +72,27 @@ chmod +x "$INSTALL_DIR/scanner.py" "$INSTALL_DIR/tmux-mobile"
 
 echo "  ✓ scripts copied"
 
-# Make sure ~/.zprofile (or ~/.bash_profile) has the install dir in PATH
-# so SSH non-interactive shells can find `tmux-mobile`.
-# We don't modify shell rc files — instead, the iOS app should invoke the CLI
-# with its full path: $INSTALL_DIR/tmux-mobile
+# ---------------------------------------------------------------------------
+# Patch ~/.zshenv so SSH non-interactive sessions can find tmux-mobile + tmux.
+#
+# macOS SSH non-interactive PATH defaults to `/usr/bin:/bin:/usr/sbin:/sbin`
+# — without /opt/homebrew/bin or /usr/local/bin. Both `tmux-mobile` (ours)
+# and `tmux` (homebrew) live outside this default. zsh reads .zshenv even
+# in non-interactive shells, so it's the right place to extend PATH.
+# Idempotent: re-running install.sh won't duplicate the block.
+
+ZSHENV="$HOME/.zshenv"
+MARKER="# tmux-mobile: ensure SSH non-interactive sessions can find CLI + tmux"
+if [[ -f "$ZSHENV" ]] && grep -q "$MARKER" "$ZSHENV"; then
+    echo "  ↷ ~/.zshenv already has tmux-mobile PATH block"
+else
+    cat >> "$ZSHENV" <<EOF
+
+$MARKER
+export PATH="$INSTALL_DIR:/opt/homebrew/bin:/usr/local/bin:\$PATH"
+EOF
+    echo "  ✓ patched ~/.zshenv with PATH block"
+fi
 
 # ---------------------------------------------------------------------------
 # Render plist from template

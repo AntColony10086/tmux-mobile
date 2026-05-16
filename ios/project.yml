@@ -47,14 +47,13 @@ targets:
       - package: Citadel
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.tmuxmobile.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.ant3213468846.tmuxmobile.lj
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_EMIT_LOC_STRINGS: "YES"
         GENERATE_INFOPLIST_FILE: "NO"
         INFOPLIST_FILE: TmuxMobile/Info.plist
         CODE_SIGN_STYLE: Automatic
-        CODE_SIGNING_REQUIRED: "NO"
-        CODE_SIGNING_ALLOWED: "NO"
+        DEVELOPMENT_TEAM: 3HWPDKM4MC
 
   TmuxMobileTests:
     type: bundle.unit-test
@@ -66,10 +65,10 @@ targets:
       - target: TmuxMobile
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.tmuxmobile.app.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.ant3213468846.tmuxmobile.lj.tests
         GENERATE_INFOPLIST_FILE: "YES"
-        CODE_SIGNING_REQUIRED: "NO"
-        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: 3HWPDKM4MC
 
 schemes:
   TmuxMobile:
