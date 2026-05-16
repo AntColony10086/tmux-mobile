@@ -258,6 +258,9 @@ final class AppState {
     }
 
     private func didEnterBackground() async {
+        // Tear down the live PTY so we're not holding an open SSH channel
+        // in the background. Re-entering the session reattaches with a
+        // fresh repaint.
         if activeTerminal != nil {
             collapseSession()
         }
