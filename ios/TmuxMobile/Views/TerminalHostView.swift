@@ -2,22 +2,32 @@ import SwiftUI
 import SwiftTerm
 import UIKit
 
+/// SwiftTerm subclass that refuses to become first responder. Taps on the
+/// terminal area otherwise hand focus to SwiftTerm (which conforms to
+/// UIKeyInput) and the system summons the soft keyboard — the InputBar's
+/// own text view, where the user actually types, loses focus and the
+/// keyboard appears unexpectedly. Blocking responder transitions here
+/// keeps focus pinned on InputBar at all times.
+private final class NoFocusTerminalView: TerminalView {
+    override var canBecomeFirstResponder: Bool { false }
+    override func becomeFirstResponder() -> Bool { false }
+}
+
 /// SwiftUI host for `SwiftTerm.TerminalView`, attached to a `TerminalSession`.
 ///
 /// On first layout, the coordinator kicks off the SSH PTY at the measured
 /// size. Subsequent layout changes (rotation, keyboard show/hide, Split View)
 /// forward as SIGWINCH-equivalent resize messages over SSH.
 ///
-/// The scrollback swipe gesture has moved out of this view — see
-/// ScrollbackWheelOverlay, which lives at the TerminalScreen level so it
-/// can render a visual dial above the terminal. TerminalHostView now only
-/// handles the SwiftTerm view lifecycle and PTY plumbing.
+/// Scrollback gesture handling lives in ScrollbackWheelOverlay at the
+/// TerminalScreen level. TerminalHostView only handles the SwiftTerm
+/// view lifecycle and PTY plumbing.
 struct TerminalHostView: UIViewRepresentable {
     let session: TerminalSession
     let isActive: Bool
 
     func makeUIView(context: Context) -> TerminalView {
-        let view = TerminalView()
+        let view = NoFocusTerminalView()
         view.terminalDelegate = context.coordinator
         view.backgroundColor = .black
         view.layer.backgroundColor = UIColor.black.cgColor

@@ -78,6 +78,17 @@ final class AppState {
     /// `markCtrlAutoDisarmed()` to clear this back to false.
     var ctrlArmed: Bool = false
 
+    /// True while the active pane is believed to be in tmux copy-mode,
+    /// entered by the scrollback gesture. Persisted across gestures so
+    /// the gesture doesn't re-send `S-PageUp` (which jumps the viewport
+    /// half a page) every time the user starts a new swipe. Cleared when
+    /// composed input is sent or warm sessions are torn down. Note: if
+    /// the user exits copy-mode through some other path (typing `q` via
+    /// the keyboard toggle) this flag can be stale; the next gesture
+    /// would send `Ctrl-Y`/`Ctrl-E` into the shell, which is annoying
+    /// but recoverable.
+    var inScrollback: Bool = false
+
     // MARK: - Connection / config
 
     var config: ConnectionConfig {
@@ -316,6 +327,9 @@ final class AppState {
         let payload = config.autoEnter ? inputText + "\r" : inputText
         t.write(ArraySlice(Array(payload.utf8)))
         inputText = ""
+        // Composed input is most likely bound for the shell — clear the
+        // scrollback flag so the next gesture re-enters copy-mode.
+        inScrollback = false
     }
 
     // MARK: - App lifecycle
@@ -442,5 +456,6 @@ final class AppState {
         warmTerminals.removeAll()
         warmOrder.removeAll()
         activeTerminalId = nil
+        inScrollback = false
     }
 }
