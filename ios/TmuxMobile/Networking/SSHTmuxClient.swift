@@ -74,7 +74,9 @@ actor SSHTmuxClient {
     /// are dropped silently.
     static func parseSessions(_ raw: String) -> [TmuxSession] {
         var out: [TmuxSession] = []
-        for line in raw.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
+        for rawLine in raw.components(separatedBy: "\n") {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty { continue }
             let parts = line.split(separator: "|", omittingEmptySubsequences: false)
             guard parts.count == 4 else { continue }
             guard parts[0].hasPrefix("$"),
