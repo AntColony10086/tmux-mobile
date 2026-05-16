@@ -23,21 +23,10 @@ import UIKit
 struct TerminalHostView: UIViewRepresentable {
     let session: TerminalSession
     let isActive: Bool
-    /// Whether the soft keyboard should be open for this terminal. Decided
-    /// by AppState's keyboard-state preservation across session switches.
-    /// `true` = bring up the keyboard when this terminal becomes active;
-    /// `false` = leave the keyboard alone (user can tap to bring it up).
-    let keyboardShouldBeUp: Bool
     /// Called when a scrollback swipe fires, so the parent can surface a HUD
     /// for visual diagnosis (gesture firing? wheel events emitted?). The
     /// payload is a short human-readable string like "wheel up x3".
     var onSwipeEvent: ((String) -> Void)? = nil
-    /// Called when this terminal is the active one so the InputBar can
-    /// toggle Ctrl via a closure capturing the underlying TerminalView.
-    var onActiveCtrlSetter: ((@escaping (Bool) -> Void) -> Void)? = nil
-    /// Called when SwiftTerm auto-resets the Ctrl modifier (after the user
-    /// types the next key), so AppState can mirror the disarmed state.
-    var onCtrlAutoReset: (() -> Void)? = nil
 
     func makeUIView(context: Context) -> TerminalView {
         let view = TerminalView()
@@ -99,53 +88,17 @@ struct TerminalHostView: UIViewRepresentable {
             view.feed(byteArray: bytes[...])
         }
 
-        if isActive && keyboardShouldBeUp {
-            // Defer to the next runloop so view is in the hierarchy before
-            // we try to become first responder.
-            DispatchQueue.main.async {
-                _ = view.becomeFirstResponder()
-            }
-        }
-        if isActive {
-            installCtrlPlumbing(on: view, context: context)
-        }
+        // No first-responder for TerminalView — the InputBar's TextView
+        // owns first responder so the user can tap to position the caret
+        // even when the soft keyboard is hidden. All keyboard input
+        // routes through InputBar; special keys (Esc/Ctrl/...) and the
+        // scrollback gesture write to the PTY directly.
         return view
     }
 
-    private func installCtrlPlumbing(on view: TerminalView, context: Context) {
-        // Hand the InputBar a setter that flips the SwiftTerm view's
-        // controlModifier from outside. Latest active terminal wins.
-        onActiveCtrlSetter? { [weak view] armed in
-            view?.controlModifier = armed
-        }
-        // Listen for SwiftTerm's auto-reset so AppState can mirror
-        // disarm in the InputBar's highlight. Capture the closure by
-        // value — TerminalHostView is a struct so we can't weak-self it.
-        let resetHandler = onCtrlAutoReset
-        context.coordinator.subscribeCtrlReset {
-            resetHandler?()
-        }
-    }
-
     func updateUIView(_ uiView: TerminalView, context: Context) {
-        // Drive first-responder ONLY on transitions, never every layout
-        // pass. Otherwise tapping the text field triggers a keyboard
-        // frame change → layout → updateUIView → terminal steals first
-        // responder back → text field loses focus = "tap does nothing".
-        let was = context.coordinator.wasActive
-        if isActive && !was {
-            // Just became active. Pop the keyboard only if it should be
-            // up — preserving prior keyboard state across switches.
-            if keyboardShouldBeUp {
-                DispatchQueue.main.async {
-                    _ = uiView.becomeFirstResponder()
-                }
-            }
-            installCtrlPlumbing(on: uiView, context: context)
-        } else if !isActive && was {
-            uiView.resignFirstResponder()
-        }
-        context.coordinator.wasActive = isActive
+        // Nothing to do per layout pass — SwiftTerm manages its own
+        // display, and InputBar owns first responder.
     }
 
     func makeCoordinator() -> Coordinator {
@@ -157,33 +110,7 @@ struct TerminalHostView: UIViewRepresentable {
         weak var session: TerminalSession?
         weak var terminalView: TerminalView?
         var onSwipeEvent: ((String) -> Void)?
-        /// Tracked across updateUIView calls so we only flip first-responder
-        /// state on the actual `isActive` transition, not on every layout pass.
-        /// Defaults to true so the initial render's makeUIView is the only
-        /// first becomeFirstResponder.
-        var wasActive: Bool = true
         private var didStartSession = false
-        private var ctrlResetObserver: NSObjectProtocol?
-
-        func subscribeCtrlReset(_ handler: @escaping () -> Void) {
-            // Replace prior subscription so we only forward once per session.
-            if let prior = ctrlResetObserver {
-                NotificationCenter.default.removeObserver(prior)
-            }
-            ctrlResetObserver = NotificationCenter.default.addObserver(
-                forName: .terminalViewControlModifierReset,
-                object: nil,
-                queue: .main
-            ) { _ in
-                handler()
-            }
-        }
-
-        deinit {
-            if let obs = ctrlResetObserver {
-                NotificationCenter.default.removeObserver(obs)
-            }
-        }
 
         /// How many points of finger travel equal one tmux wheel tick.
         /// One tick ≈ one page of scrollback (the S-PageUp + PageUp combo).

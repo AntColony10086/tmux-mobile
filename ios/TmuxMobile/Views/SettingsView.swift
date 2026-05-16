@@ -60,7 +60,6 @@ struct SettingsView: View {
                     }
                     Toggle("Auto-append Enter on send", isOn: $draft.autoEnter)
                     Toggle("Auto-scroll to bottom", isOn: $draft.autoScrollToBottom)
-                    Toggle("Tap text field shows keyboard", isOn: $draft.tapToShowKeyboard)
                 }
 
                 Section {

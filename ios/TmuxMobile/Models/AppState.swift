@@ -71,24 +71,12 @@ final class AppState {
     /// True iff the settings sheet is currently shown.
     var showSettings: Bool = false
 
-    /// Whether the soft keyboard should be open when the next session
-    /// becomes active. Captured at the moment of switch/collapse so that
-    /// switching between sessions preserves the previous keyboard state
-    /// instead of always popping the keyboard back up.
-    /// Default true so the very first session entry pops the keyboard.
-    var keyboardShouldBeUpAfterSwitch: Bool = true
-
-    /// Mirror of the currently-active TerminalView's Ctrl sticky modifier,
-    /// used to highlight the Ctrl button in InputBar. The actual modifier
-    /// state lives on SwiftTerm's view; this is updated by InputBar tap and
-    /// reset via the `.terminalViewControlModifierReset` notification.
+    /// Sticky Ctrl modifier state. When true, the next character typed in
+    /// the InputBar's text field is consumed and sent as a Ctrl+letter
+    /// byte to the active PTY (instead of being inserted into the text).
+    /// InputBar's interceptKey path consumes the keystroke and calls
+    /// `markCtrlAutoDisarmed()` to clear this back to false.
     var ctrlArmed: Bool = false
-
-    /// Closure installed by the active TerminalHostView so the input bar
-    /// can flip SwiftTerm's `controlModifier` without AppState having to
-    /// import SwiftTerm. Latest writer wins (ForEach iterates `warmOrder`
-    /// in LRU order so the active terminal's view writes last).
-    var setActiveTerminalCtrl: ((Bool) -> Void)? = nil
 
     // MARK: - Connection / config
 
@@ -340,12 +328,6 @@ final class AppState {
     /// over `config.maxWarmSessions`.
     func expandSession(_ sessionId: Int) {
         if activeTerminalId == sessionId { return }
-        // Capture the current keyboard state if we're switching between
-        // sessions (not on the very first entry, where we want the default
-        // true so the keyboard pops up).
-        if activeTerminalId != nil {
-            keyboardShouldBeUpAfterSwitch = isAnyKeyboardFirstResponderUp()
-        }
         if warmTerminals[sessionId] != nil {
             activeTerminalId = sessionId
             touchLRU(sessionId)
@@ -373,43 +355,19 @@ final class AppState {
     /// Hide the terminal foreground (return to list). The active session
     /// stays warm in the pool — re-entering is instant.
     func collapseSession() {
-        // Snapshot keyboard state so re-entering preserves it.
-        keyboardShouldBeUpAfterSwitch = isAnyKeyboardFirstResponderUp()
         activeTerminalId = nil
     }
 
-    /// Toggle the sticky Ctrl modifier on the active terminal. UI mirrors
-    /// the new armed state immediately; SwiftTerm auto-disarms after the
-    /// next keystroke and posts `.terminalViewControlModifierReset`, which
-    /// `markCtrlAutoDisarmed` consumes.
+    /// Toggle the sticky Ctrl modifier. Highlights the Ctrl button in the
+    /// InputBar; the next character typed in the text view is intercepted
+    /// and sent as Ctrl+letter.
     func toggleCtrl() {
         ctrlArmed.toggle()
-        setActiveTerminalCtrl?(ctrlArmed)
     }
 
-    /// Called by TerminalHostView on `.terminalViewControlModifierReset`.
+    /// Called after a Ctrl+letter has been emitted to disarm the modifier.
     func markCtrlAutoDisarmed() {
         if ctrlArmed { ctrlArmed = false }
-    }
-
-    /// True iff any view in the app currently holds first responder
-    /// (i.e. the soft keyboard is up). Walks the window's view tree.
-    private func isAnyKeyboardFirstResponderUp() -> Bool {
-        for scene in UIApplication.shared.connectedScenes {
-            guard let ws = scene as? UIWindowScene else { continue }
-            for w in ws.windows {
-                if Self.findFirstResponder(in: w) != nil { return true }
-            }
-        }
-        return false
-    }
-
-    private static func findFirstResponder(in view: UIView) -> UIResponder? {
-        if view.isFirstResponder { return view }
-        for sub in view.subviews {
-            if let r = findFirstResponder(in: sub) { return r }
-        }
-        return nil
     }
 
     /// Tear down a specific warm session. Closes the SSH PTY but does NOT

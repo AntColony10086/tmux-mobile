@@ -4,8 +4,7 @@ import Combine
 
 /// Publishes the soft keyboard's height (0 when hidden). Used by the
 /// terminal screen to manually position the input bar above the keyboard
-/// instead of relying on SwiftUI's default keyboard avoidance, which has
-/// trouble when the inputAccessoryView changes between first responders.
+/// instead of relying on SwiftUI's default keyboard avoidance.
 final class KeyboardObserver: ObservableObject {
     @Published var height: CGFloat = 0
     private var cancellables = Set<AnyCancellable>()
@@ -23,8 +22,6 @@ final class KeyboardObserver: ObservableObject {
             .compactMap { note -> CGFloat? in
                 guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
                 else { return nil }
-                // Hidden keyboard reports its frame at or below the screen
-                // bottom; treat that as 0.
                 let screenHeight = UIScreen.main.bounds.height
                 if frame.origin.y >= screenHeight - 1 { return 0 }
                 return frame.height
@@ -43,26 +40,20 @@ final class KeyboardObserver: ObservableObject {
 
 /// Persistent docked input bar for the live terminal.
 ///
-/// Two rows:
-///   - Special keys (Esc / Tab / arrows / ⌃C / ⌃D / ⌃Z) — always send raw
-///     bytes to the active PTY, regardless of which field is focused. Lets
-///     the user send tmux control sequences whether they're typing into
-///     this text field or directly into the terminal.
-///   - Text field + mic + send.
+/// Layout:
+///   - Optional voice strip (only while recording)
+///   - Horizontal scroll of user-configurable special keys (Esc, Tab, Ctrl,
+///     arrows, ⌃C, ⌃D, ⌃Z, etc.), sent as raw bytes to the active PTY.
+///   - Bottom row: [keyboard toggle] [InputTextView] [Mic] [Send]
 ///
-/// Composition state lives on `AppState.inputText` so it survives view rebuilds.
-///
-/// Send semantics: writes the text (with `\r` if `config.autoEnter`) into the
-/// active PTY, then clears the field. Voice (hold-to-talk) APPENDS the
-/// transcript to the field — never auto-sends.
+/// The text view is always first responder when a terminal is active, so
+/// the caret stays visible and the user can tap to position it. The
+/// keyboard button alone controls whether the soft keyboard appears.
 struct InputBar: View {
     @Environment(AppState.self) private var appState
     @State private var speech = SpeechRecognizer()
-    @FocusState private var fieldFocused: Bool
-    /// Set true when the user explicitly opens the keyboard via the
-    /// dedicated button so the next focus-change isn't suppressed. Cleared
-    /// once consumed.
-    @State private var userOpenedKeyboard: Bool = false
+    @State private var cursorPosition: Int = 0
+    @State private var keyboardVisible: Bool = false
 
     private var canSend: Bool {
         appState.activeTerminal != nil && !appState.inputText.isEmpty
@@ -79,34 +70,7 @@ struct InputBar: View {
             Divider()
             HStack(spacing: 8) {
                 keyboardToggleButton
-                TextField("Type a command…",
-                          text: $bindableAppState.inputText,
-                          axis: .vertical)
-                    .focused($fieldFocused)
-                    .textFieldStyle(.plain)
-                    .submitLabel(.send)
-                    .lineLimit(1...4)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 18)
-                            .fill(Color(.secondarySystemBackground))
-                    )
-                    .disabled(appState.activeTerminal == nil)
-                    .onSubmit { send() }
-                    .onChange(of: fieldFocused) { _, newValue in
-                        if newValue {
-                            // Just gained focus. If config says taps don't
-                            // pop the keyboard and the user didn't click the
-                            // dedicated keyboard button, suppress.
-                            if !userOpenedKeyboard && !appState.config.tapToShowKeyboard {
-                                fieldFocused = false
-                            }
-                            userOpenedKeyboard = false
-                        } else {
-                            userOpenedKeyboard = false
-                        }
-                    }
+                textFieldArea(bindable: $bindableAppState.inputText)
 
                 MicButton(
                     enabled: appState.activeTerminal != nil,
@@ -116,13 +80,7 @@ struct InputBar: View {
                         let final = speech.transcript
                         speech.stop()
                         if !final.isEmpty {
-                            if appState.inputText.isEmpty {
-                                appState.inputText = final
-                            } else if appState.inputText.hasSuffix(" ") {
-                                appState.inputText += final
-                            } else {
-                                appState.inputText += " " + final
-                            }
+                            insertAtCursor(final)
                         }
                     },
                     onCancel: { speech.cancel() }
@@ -136,24 +94,67 @@ struct InputBar: View {
         }
     }
 
+    @ViewBuilder
+    private func textFieldArea(bindable: Binding<String>) -> some View {
+        ZStack(alignment: .topLeading) {
+            if appState.inputText.isEmpty {
+                Text("Type a command…")
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .allowsHitTesting(false)
+            }
+            InputTextView(
+                text: bindable,
+                cursorPosition: $cursorPosition,
+                isActive: appState.activeTerminal != nil,
+                keyboardVisible: keyboardVisible,
+                onSubmit: send,
+                interceptKey: { typed in
+                    // Sticky Ctrl: if armed and a single ASCII letter is
+                    // typed, send Ctrl+letter byte to the PTY and consume
+                    // the keystroke (don't insert into the text field).
+                    guard appState.ctrlArmed,
+                          typed.count == 1,
+                          let scalar = typed.unicodeScalars.first,
+                          scalar.isASCII else { return false }
+                    let code = UInt8(scalar.value)
+                    var ctrlByte: UInt8? = nil
+                    if code >= 0x41 && code <= 0x5A {
+                        ctrlByte = code - 0x40   // A=1 ... Z=26
+                    } else if code >= 0x61 && code <= 0x7A {
+                        ctrlByte = code - 0x60   // a=1 ... z=26
+                    }
+                    if let b = ctrlByte {
+                        sendBytes([b])
+                        appState.markCtrlAutoDisarmed()
+                        return true
+                    }
+                    return false
+                }
+            )
+        }
+        .frame(minHeight: 36, maxHeight: 120)
+        .background(
+            RoundedRectangle(cornerRadius: 18)
+                .fill(Color(.secondarySystemBackground))
+        )
+        .disabled(appState.activeTerminal == nil)
+    }
+
     private var keyboardToggleButton: some View {
         Button {
-            if fieldFocused {
-                fieldFocused = false
-            } else {
-                userOpenedKeyboard = true
-                fieldFocused = true
-            }
+            keyboardVisible.toggle()
         } label: {
-            Image(systemName: fieldFocused ? "keyboard.chevron.compact.down" : "keyboard")
+            Image(systemName: keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard")
                 .font(.system(size: 20))
-                .foregroundStyle(fieldFocused ? Color.accentColor : Color.secondary)
+                .foregroundStyle(keyboardVisible ? Color.accentColor : Color.secondary)
                 .frame(width: 40, height: 40)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(appState.activeTerminal == nil)
-        .accessibilityLabel(fieldFocused ? "Hide keyboard" : "Show keyboard")
+        .accessibilityLabel(keyboardVisible ? "Hide keyboard" : "Show keyboard")
     }
 
     private var specialKeysRow: some View {
@@ -198,6 +199,21 @@ struct InputBar: View {
         t.write(ArraySlice(bytes))
     }
 
+    /// Insert text at the current caret position (or append if cursor is
+    /// past end). Maintains a sensible word separator: if the preceding
+    /// character isn't a space, a leading space is added before the
+    /// inserted text.
+    private func insertAtCursor(_ inserted: String) {
+        let ns = appState.inputText as NSString
+        let pos = min(max(cursorPosition, 0), ns.length)
+        let before = ns.substring(to: pos)
+        let after = ns.substring(from: pos)
+        let separator = (before.isEmpty || before.hasSuffix(" ")) ? "" : " "
+        let toInsert = separator + inserted
+        appState.inputText = before + toInsert + after
+        cursorPosition = pos + (toInsert as NSString).length
+    }
+
     private var voiceStrip: some View {
         HStack(spacing: 6) {
             Image(systemName: "waveform").foregroundStyle(.red)
@@ -214,6 +230,7 @@ struct InputBar: View {
 
     private func send() {
         appState.sendInputToActiveTerminal()
+        cursorPosition = 0
     }
 }
 

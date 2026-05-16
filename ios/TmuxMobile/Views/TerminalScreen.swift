@@ -47,15 +47,8 @@ struct TerminalScreen: View {
                         TerminalHostView(
                             session: terminal,
                             isActive: id == appState.activeTerminalId,
-                            keyboardShouldBeUp: appState.keyboardShouldBeUpAfterSwitch,
                             onSwipeEvent: { msg in
                                 updateSwipeHUD(msg)
-                            },
-                            onActiveCtrlSetter: { setter in
-                                appState.setActiveTerminalCtrl = setter
-                            },
-                            onCtrlAutoReset: {
-                                appState.markCtrlAutoDisarmed()
                             }
                         )
                         .id(id)
