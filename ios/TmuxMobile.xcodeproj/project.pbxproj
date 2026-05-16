@@ -7,7 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		03524DA2DF0571C31F4D629A /* ArcSwitcherModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */; };
 		2B9FD9BB8FD42982668E697D /* StateCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE03C4E4CE7EFA12E1C02231 /* StateCache.swift */; };
+		3F20BA032751F001021C09F2 /* ArcSwitcherModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F8D4D4EB032CEB8258D2277 /* ArcSwitcherModel.swift */; };
 		4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */; };
 		5034C35597A04308E8DC80C7 /* SSHClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */; };
 		53D1AEFD5ACA113A2D5E1EF8 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BFB2C79609803E2B4C2FCE0 /* Session.swift */; };
@@ -44,11 +46,13 @@
 
 /* Begin PBXFileReference section */
 		0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHClient.swift; sourceTree = "<group>"; };
+		0F8D4D4EB032CEB8258D2277 /* ArcSwitcherModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSwitcherModel.swift; sourceTree = "<group>"; };
 		17C7275396DE61D1774AF1C3 /* TmuxMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxMobileApp.swift; sourceTree = "<group>"; };
 		1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizer.swift; sourceTree = "<group>"; };
 		2BFB2C79609803E2B4C2FCE0 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
 		40CC4FDD472C9BEC6911F07B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		51F2481F4D039725B9FA64CB /* ConnectionConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionConfig.swift; sourceTree = "<group>"; };
+		52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSwitcherModelTests.swift; sourceTree = "<group>"; };
 		5E974272C8C1DFAFFAEBCC1D /* ListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListView.swift; sourceTree = "<group>"; };
 		62AB876065F8F6D25356DB60 /* TerminalHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalHeader.swift; sourceTree = "<group>"; };
 		7B01BA799F90D55E44237D2D /* ConnectionStatusBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionStatusBar.swift; sourceTree = "<group>"; };
@@ -85,6 +89,7 @@
 		22796D9C2F9A3117E347D037 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				0F8D4D4EB032CEB8258D2277 /* ArcSwitcherModel.swift */,
 				7B01BA799F90D55E44237D2D /* ConnectionStatusBar.swift */,
 				CE513ABBF97DF82DB64AC4AE /* InputBar.swift */,
 				5E974272C8C1DFAFFAEBCC1D /* ListView.swift */,
@@ -134,6 +139,7 @@
 		6826DAB01AC1100BA5BE6673 /* TmuxMobileTests */ = {
 			isa = PBXGroup;
 			children = (
+				52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */,
 				CE4CEB4A503D2DCC2C51127A /* ModelTests.swift */,
 				9FEA002D62EC1CC55C1BCA37 /* SSHTmuxClientTests.swift */,
 			);
@@ -266,6 +272,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				7A9F32945203CC6C74D31DCA /* AppState.swift in Sources */,
+				3F20BA032751F001021C09F2 /* ArcSwitcherModel.swift in Sources */,
 				572F945DD5878C610B9B4AE0 /* ConnectionConfig.swift in Sources */,
 				BAD995CFAF27C5DAE131AFFC /* ConnectionStatusBar.swift in Sources */,
 				9396B2E50EE7A2F6455E0E84 /* ContentView.swift in Sources */,
@@ -291,6 +298,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				03524DA2DF0571C31F4D629A /* ArcSwitcherModelTests.swift in Sources */,
 				8F965C3916EDF0C78740D6B4 /* ModelTests.swift in Sources */,
 				BBAB0A45975C59F7500ADEAB /* SSHTmuxClientTests.swift in Sources */,
 			);
