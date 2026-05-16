@@ -16,6 +16,7 @@ struct TerminalScreen: View {
                 TerminalHostView(session: terminal)
                     .background(Color.black)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                InputBar()
             }
         }
     }
