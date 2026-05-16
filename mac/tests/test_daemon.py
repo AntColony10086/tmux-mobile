@@ -408,33 +408,34 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(data["total"], 0)
 
     def test_send_nonexistent_session(self):
-        # This actually tries to send to tmux session $42, which doesn't exist.
-        # Should return ok=False with an error.
+        # Tries to send to tmux session $42, which doesn't exist.
+        # Reports the failure as JSON. Exit code stays 0 so Citadel's
+        # CommandFailed doesn't swallow the response on the iOS side.
         code, data = self._run("send", "42", "hello")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
         self.assertFalse(data["ok"])
         self.assertIn("not found", data["error"])
 
     def test_kill_nonexistent_session(self):
         code, data = self._run("kill", "9999")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
         self.assertFalse(data["ok"])
         self.assertIn("not found", data["error"])
 
     def test_rename_nonexistent_session(self):
         code, data = self._run("rename", "9999", "newname")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
         self.assertFalse(data["ok"])
         self.assertIn("not found", data["error"])
 
     def test_create_rejects_bad_chars(self):
         code, data = self._run("create", "foo:bar")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
         self.assertFalse(data["ok"])
 
     def test_rename_rejects_empty(self):
         code, data = self._run("rename", "9999", "   ")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
         self.assertFalse(data["ok"])
 
 

@@ -34,7 +34,13 @@ def _emit(obj) -> None:
     print(json.dumps(obj, ensure_ascii=False))
 
 
-def _fail(msg: str, code: int = 1) -> "None":
+def _fail(msg: str, code: int = 0) -> "None":
+    """Report a logical failure as `{"ok": false, "error": ...}` on stdout.
+
+    Exit code is 0 by default — Citadel's executeCommand throws
+    CommandFailed on non-zero exit, which discards our JSON. Keeping
+    exit==0 lets the iOS client read the error payload and surface it.
+    """
     _emit({"ok": False, "error": msg})
     sys.exit(code)
 

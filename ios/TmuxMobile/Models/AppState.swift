@@ -313,6 +313,10 @@ final class AppState {
             Task { await self.pollHistoryOnce(sessionId: sessionId) }
         } catch {
             self.lastSendError = error.localizedDescription
+            // A "session not found" usually means the server pruned the
+            // session since we last refreshed. Pull fresh state so the UI
+            // catches up and the user can see the dead session disappear.
+            Task { await self.pollListOnce() }
         }
     }
 

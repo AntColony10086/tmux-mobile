@@ -18,6 +18,7 @@ from typing import Any
 
 SCAN_INTERVAL_SECONDS = 2
 IDLE_THRESHOLD_SECONDS = 5
+GONE_PURGE_SECONDS = 30      # remove a "gone" session from state.json after this many seconds
 CAPTURE_LINES = 500          # tmux capture-pane -S -N (N lines of scrollback + visible)
 ANCHOR_SIZE = 20             # lines used to align previous and current captures
 PREVIEW_LINES = 3            # lines included in state.json per session for list-page preview

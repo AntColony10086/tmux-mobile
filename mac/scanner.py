@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (  # noqa: E402
     CAPTURE_LINES,
     DEDUP_LOOKBACK_LINES,
+    GONE_PURGE_SECONDS,
     IDLE_THRESHOLD_SECONDS,
     PREVIEW_LINES,
     SCAN_INTERVAL_SECONDS,
@@ -43,6 +44,7 @@ from common import (  # noqa: E402
     parse_iso_epoch,
     read_log_tail,
     read_state,
+    rotated_log_path,
     run_tmux,
     state_path,
     strip_trailing_empty,
@@ -186,16 +188,33 @@ def scan_once(prev_state: dict) -> dict:
 
         new_sessions.append(sess.to_json())
 
-    # Mark gone sessions
+    # Handle sessions that disappeared since last scan.
+    # First mark as "gone", then auto-purge from state.json after
+    # GONE_PURGE_SECONDS so the iOS list doesn't accumulate ghosts that
+    # the user can no longer act on.
     for sid, prev_sess in prev_by_id.items():
         if sid in alive_ids:
             continue
         prev_sess = dict(prev_sess)
+        prev_status = prev_sess.get("status")
         prev_sess["status"] = "gone"
+        # Stamp the gone timestamp once, then leave it alone.
+        if "gone_at" not in prev_sess or prev_status != "gone":
+            prev_sess["gone_at"] = now_iso()
+        gone_age = now_e - parse_iso_epoch(prev_sess.get("gone_at"))
+        if gone_age >= GONE_PURGE_SECONDS:
+            # Purge: drop from state, delete log files, free scratch state.
+            for p in (log_path(sid), rotated_log_path(sid)):
+                try:
+                    if p.exists():
+                        p.unlink()
+                except OSError as e:
+                    print(f"failed to delete {p}: {e}", file=sys.stderr)
+            _last_captures.pop(sid, None)
+            continue
         prev_sess["log_total_lines"] = count_log_lines(sid)
         prev_sess["log_size_bytes"] = log_size_bytes(sid)
         new_sessions.append(prev_sess)
-        # Clean up scratch state
         _last_captures.pop(sid, None)
 
     return {
