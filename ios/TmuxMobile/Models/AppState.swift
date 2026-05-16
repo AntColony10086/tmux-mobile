@@ -63,11 +63,10 @@ final class AppState {
 
     // MARK: - Tasks
 
-    private var listPollTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
     private var started = false
 
-    private let client = TmuxMobileClient()
+    private let client = SSHTmuxClient()
 
     private init() {
         self.config = ConnectionConfig.load()
@@ -121,7 +120,7 @@ final class AppState {
             reconnectBackoff = 5
             reconnectTask?.cancel()
             reconnectTask = nil
-            startListPolling()
+            await refreshList()
         } catch {
             connection = .error(error.localizedDescription)
             scheduleReconnect()
@@ -130,9 +129,7 @@ final class AppState {
 
     /// Disconnect and stop all polling. Also tears down any active terminal.
     func disconnect() async {
-        listPollTask?.cancel()
         reconnectTask?.cancel()
-        listPollTask = nil
         reconnectTask = nil
         if activeTerminal != nil {
             collapseSession()
@@ -147,9 +144,9 @@ final class AppState {
         guard config.isUsable else { return "Connection details not configured" }
         let password = currentPassword()
         do {
-            let probe = TmuxMobileClient()
+            let probe = SSHTmuxClient()
             try await probe.connect(config: config, password: password)
-            _ = try await probe.getSessions()
+            _ = try await probe.listSessions()
             await probe.disconnect()
             return nil
         } catch {
@@ -170,43 +167,30 @@ final class AppState {
 
     // MARK: - Polling: session list
 
-    func startListPolling() {
-        listPollTask?.cancel()
-        listPollTask = Task { [weak self] in
-            while let self, !Task.isCancelled {
-                await self.pollListOnce()
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-            }
-        }
+    /// Pull the live session list from the Mac via `tmux ls` (no daemon).
+    /// Cheap enough to call on demand: pull-to-refresh, app foreground, etc.
+    func refreshList() async {
+        await pollListOnce()
     }
 
     private func pollListOnce() async {
         do {
-            let response = try await client.getSessions()
-            await applyGetResponse(response)
+            let fresh = try await client.listSessions()
+            if self.sessions != fresh {
+                self.sessions = fresh
+                await StateCache.shared.saveSessions(fresh)
+            }
+            if !connection.isOnline {
+                connection = .connected
+                reconnectBackoff = 5
+            }
         } catch {
             await handleClientError(error)
         }
     }
 
-    private func applyGetResponse(_ response: GetResponse) async {
-        // Only mutate `sessions` when it actually changed — otherwise SwiftUI
-        // re-renders the whole list every poll cycle (visible as flicker on
-        // the iPad even when the underlying tmux pane is idle).
-        if self.sessions != response.sessions {
-            self.sessions = response.sessions
-            await StateCache.shared.saveSessions(response.sessions)
-        }
-        if !connection.isOnline {
-            connection = .connected
-            reconnectBackoff = 5
-        }
-    }
-
     private func handleClientError(_ error: Error) async {
         connection = .error(error.localizedDescription)
-        listPollTask?.cancel()
-        listPollTask = nil
         await client.disconnect()
         scheduleReconnect()
     }
@@ -274,10 +258,6 @@ final class AppState {
     }
 
     private func didEnterBackground() async {
-        listPollTask?.cancel()
-        listPollTask = nil
-        // Tear down the live terminal so we're not holding an open PTY in the
-        // background. Re-entering the session reattaches with a fresh repaint.
         if activeTerminal != nil {
             collapseSession()
         }
@@ -285,7 +265,7 @@ final class AppState {
 
     private func willEnterForeground() async {
         if case .connected = connection {
-            startListPolling()
+            await refreshList()
         } else {
             await connect()
         }
