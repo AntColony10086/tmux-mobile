@@ -1,4 +1,31 @@
 import SwiftUI
+import UIKit
+import Combine
+
+/// Lightweight publisher of the soft keyboard's top Y in screen coords,
+/// or .infinity when the keyboard is hidden.
+final class KeyboardObserver: ObservableObject {
+    @Published var topY: CGFloat = .infinity
+
+    private var cancellables = Set<AnyCancellable>()
+
+    init() {
+        let willShow = NotificationCenter.default
+            .publisher(for: UIResponder.keyboardWillShowNotification)
+            .map { note -> CGFloat in
+                guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+                else { return .infinity }
+                return frame.origin.y
+            }
+        let willHide = NotificationCenter.default
+            .publisher(for: UIResponder.keyboardWillHideNotification)
+            .map { _ in CGFloat.infinity }
+        willShow.merge(with: willHide)
+            .receive(on: RunLoop.main)
+            .assign(to: \.topY, on: self)
+            .store(in: &cancellables)
+    }
+}
 
 /// Persistent input bar for the live terminal.
 ///

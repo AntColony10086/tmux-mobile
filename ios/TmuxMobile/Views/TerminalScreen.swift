@@ -21,15 +21,27 @@ struct TerminalScreen: View {
                 }
             }
             if case .floating(let origin) = appState.config.inputBarMode {
-                InputBar()
-                    .frame(maxWidth: 320)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(Color(.systemBackground))
-                            .shadow(radius: 6, y: 2)
-                    )
-                    .position(x: origin.x, y: origin.y)
+                FloatingInputBarContainer(origin: origin)
             }
         }
+    }
+}
+
+private struct FloatingInputBarContainer: View {
+    @Environment(AppState.self) private var appState
+    @StateObject private var keyboard = KeyboardObserver()
+    let origin: CGPoint
+
+    var body: some View {
+        let yClamp = min(origin.y, max(60, keyboard.topY - 30))
+        InputBar()
+            .frame(maxWidth: 320)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color(.systemBackground))
+                    .shadow(radius: 6, y: 2)
+            )
+            .position(x: origin.x, y: yClamp)
+            .animation(.easeOut(duration: 0.2), value: yClamp)
     }
 }
