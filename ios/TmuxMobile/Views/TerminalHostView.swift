@@ -70,6 +70,11 @@ struct TerminalHostView: UIViewRepresentable {
         nonisolated func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
             MainActor.assumeIsolated {
                 guard let session = self.session else { return }
+                // Gate: don't open a PTY at a garbage size. SwiftTerm reports
+                // (0, 0) on its first layout pass before the font has been
+                // measured; opening a PTY then makes tmux paint into a tiny
+                // grid and the rest of the screen stays black.
+                guard newCols > 0, newRows > 0 else { return }
                 if !self.didStartSession {
                     self.didStartSession = true
                     session.start(cols: newCols, rows: newRows)
