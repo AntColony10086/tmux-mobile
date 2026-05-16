@@ -3,7 +3,8 @@ import Foundation
 /// Where the input bar lives inside TerminalScreen.
 enum InputBarMode: Equatable, Sendable {
     case docked
-    /// `origin` is the bar's top-left in screen coordinates.
+    /// `origin` is the bar's centre point in screen coordinates
+    /// (matches SwiftUI's `.position(x:y:)` semantics).
     case floating(origin: CGPoint)
 }
 
