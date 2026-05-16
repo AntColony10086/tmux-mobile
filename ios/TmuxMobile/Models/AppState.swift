@@ -44,6 +44,8 @@ final class AppState {
     var expandedSessionId: Int? = nil
     /// The live PTY for the currently-expanded session. nil when collapsed.
     var activeTerminal: TerminalSession? = nil
+    /// Composition state for the input bar. Bound to its text field.
+    var inputText: String = ""
     /// True iff the settings sheet is currently shown.
     var showSettings: Bool = false
 
@@ -239,6 +241,19 @@ final class AppState {
         } catch {
             return error.localizedDescription
         }
+    }
+
+    // MARK: - Input bar
+
+    /// Send the composed `inputText` into the active terminal's PTY.
+    /// Optionally appends a newline (per `config.autoEnter`). Clears the
+    /// field on success. No-op if there's no active terminal or the text
+    /// is empty.
+    func sendInputToActiveTerminal() {
+        guard let t = activeTerminal, !inputText.isEmpty else { return }
+        let payload = config.autoEnter ? inputText + "\n" : inputText
+        t.write(ArraySlice(Array(payload.utf8)))
+        inputText = ""
     }
 
     // MARK: - App lifecycle

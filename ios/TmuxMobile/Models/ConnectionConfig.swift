@@ -1,5 +1,12 @@
 import Foundation
 
+/// Where the input bar lives inside TerminalScreen. Phase 3 adds the
+/// .floating case; Phase 2 ships only .docked.
+enum InputBarMode: Codable, Equatable, Sendable {
+    case docked
+    // Phase 3 will add: case floating(origin: CGPoint)
+}
+
 /// User-configurable connection + behaviour settings.
 struct ConnectionConfig: Codable, Equatable, Sendable {
     var host: String
@@ -13,6 +20,7 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
     /// lines arrive (only if the user is already at the bottom). When false,
     /// the user must tap the "↓ N new lines" pill to follow. Default: off.
     var autoScrollToBottom: Bool
+    var inputBarMode: InputBarMode
 
     static let defaults = ConnectionConfig(
         host: "",
@@ -21,7 +29,8 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         historyTail: 2000,
         speechLocale: "en-US",
         autoEnter: true,
-        autoScrollToBottom: false
+        autoScrollToBottom: false,
+        inputBarMode: .docked
     )
 
     /// Validates the user-entered config to determine whether a connection attempt can even be made.
@@ -59,10 +68,12 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         speechLocale = (try? c.decode(String.self, forKey: .speechLocale)) ?? d.speechLocale
         autoEnter = (try? c.decode(Bool.self, forKey: .autoEnter)) ?? d.autoEnter
         autoScrollToBottom = (try? c.decode(Bool.self, forKey: .autoScrollToBottom)) ?? d.autoScrollToBottom
+        inputBarMode = (try? c.decode(InputBarMode.self, forKey: .inputBarMode)) ?? d.inputBarMode
     }
 
     init(host: String, port: Int, username: String, historyTail: Int,
-         speechLocale: String, autoEnter: Bool, autoScrollToBottom: Bool) {
+         speechLocale: String, autoEnter: Bool, autoScrollToBottom: Bool,
+         inputBarMode: InputBarMode) {
         self.host = host
         self.port = port
         self.username = username
@@ -70,5 +81,6 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         self.speechLocale = speechLocale
         self.autoEnter = autoEnter
         self.autoScrollToBottom = autoScrollToBottom
+        self.inputBarMode = inputBarMode
     }
 }

@@ -64,4 +64,27 @@ final class ModelTests: XCTestCase {
         c.port = 70_000
         XCTAssertFalse(c.isUsable)
     }
+
+    func testConnectionConfigDefaultsInputBarMode() {
+        XCTAssertEqual(ConnectionConfig.defaults.inputBarMode, .docked)
+    }
+
+    func testConnectionConfigInputBarModeRoundtrip() throws {
+        var c = ConnectionConfig.defaults
+        c.inputBarMode = .docked
+        let data = try JSONEncoder().encode(c)
+        let decoded = try JSONDecoder().decode(ConnectionConfig.self, from: data)
+        XCTAssertEqual(decoded.inputBarMode, .docked)
+    }
+
+    func testConnectionConfigDecodeMissingInputBarModeFallsBackToDocked() throws {
+        // Older config files won't have the field.
+        let json = """
+        {"host":"x","port":22,"username":"u","historyTail":2000,
+         "speechLocale":"en-US","autoEnter":true,"autoScrollToBottom":false}
+        """
+        let data = json.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(ConnectionConfig.self, from: data)
+        XCTAssertEqual(decoded.inputBarMode, .docked)
+    }
 }
