@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Root view: hosts the (always-visible) ListView, which itself accordions
-/// open to show a conversation inline. Persistent input bar + connection
-/// status bar live here so they stay put across expand/collapse.
+/// Root view: hosts the always-visible ListView, which itself accordions
+/// open to show a live terminal inline. The InputBar is gone — keyboard
+/// input now goes straight into the terminal.
 struct ContentView: View {
     @Environment(AppState.self) private var appState
 
@@ -15,7 +15,6 @@ struct ContentView: View {
                 ConnectionStatusBar()
                 ListView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                InputBar(currentSessionId: appState.expandedSessionId)
             }
         }
         .sheet(isPresented: $bindableAppState.showSettings) {

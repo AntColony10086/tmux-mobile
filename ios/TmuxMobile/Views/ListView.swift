@@ -140,6 +140,7 @@ struct ListView: View {
 
     // MARK: - Expanded conversation
 
+    @ViewBuilder
     private func expandedLayout(for session: TmuxSession) -> some View {
         VStack(spacing: 0) {
             SessionRow(session: session, isExpanded: true)
@@ -154,9 +155,18 @@ struct ListView: View {
                 .overlay(alignment: .bottom) {
                     Divider()
                 }
-            ConversationView(sessionId: session.id)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .transition(.opacity)
+            if let terminal = appState.activeTerminal, terminal.sessionId == session.id {
+                TerminalHostView(session: terminal)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black)
+                    .transition(.opacity)
+            } else {
+                // Brief gap between expandSession() and AppState wiring up the
+                // TerminalSession on the next runloop. Show a black canvas so
+                // the screen doesn't flash.
+                Color.black
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .transition(.opacity)
     }

@@ -8,22 +8,24 @@
 
 /* Begin PBXBuildFile section */
 		026C268B9334BB664AFAADE5 /* HistoryResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = A48D532FC8FEFC0AF215E232 /* HistoryResponse.swift */; };
-		2742C2BDB9A71C7A17C5BCC5 /* ConversationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B4C7E5655C30729F759BFA6 /* ConversationView.swift */; };
 		2B9FD9BB8FD42982668E697D /* StateCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE03C4E4CE7EFA12E1C02231 /* StateCache.swift */; };
 		4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */; };
 		5034C35597A04308E8DC80C7 /* SSHClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */; };
 		53D1AEFD5ACA113A2D5E1EF8 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BFB2C79609803E2B4C2FCE0 /* Session.swift */; };
 		54171BED19CFAABA746F7BCD /* ListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E974272C8C1DFAFFAEBCC1D /* ListView.swift */; };
 		572F945DD5878C610B9B4AE0 /* ConnectionConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51F2481F4D039725B9FA64CB /* ConnectionConfig.swift */; };
+		6AD28CF0E198B909D35569F1 /* TerminalAccessoryBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F26E7D8A5100EA54608A2DC /* TerminalAccessoryBar.swift */; };
 		79E8C742802138E841C0DF71 /* KeychainManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB24B3F37FB8676A9C05E37C /* KeychainManager.swift */; };
 		7A9F32945203CC6C74D31DCA /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB64071EEB54F9E99CA3A1A5 /* AppState.swift */; };
-		890E3460FEE2BB7F50BC7B4B /* InputBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE513ABBF97DF82DB64AC4AE /* InputBar.swift */; };
 		8F965C3916EDF0C78740D6B4 /* ModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE4CEB4A503D2DCC2C51127A /* ModelTests.swift */; };
 		9396B2E50EE7A2F6455E0E84 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40CC4FDD472C9BEC6911F07B /* ContentView.swift */; };
+		93A94E9FF702D4AC4B77D939 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = 7FEF0453A19848BA5C6BECFA /* SwiftTerm */; };
 		9CB227F89B57DB1633360462 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B20320297704FBC07195D75 /* SettingsView.swift */; };
 		BAA7395907A7BFBB995C096D /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = C5D3F8F2E78767E1B66B71F5 /* Citadel */; };
 		BAD995CFAF27C5DAE131AFFC /* ConnectionStatusBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B01BA799F90D55E44237D2D /* ConnectionStatusBar.swift */; };
 		C6D773D9ADA2F08710A40A03 /* TmuxMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17C7275396DE61D1774AF1C3 /* TmuxMobileApp.swift */; };
+		D944E7B5FCAE326578E3E6D1 /* TerminalSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D76A015631470F92623FAA09 /* TerminalSession.swift */; };
+		DAE740A7CDAF5B753277182F /* TerminalHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB09D35277D91EB41F31F826 /* TerminalHostView.swift */; };
 		E1B9AEE3B94A631653BF7227 /* TmuxMobileClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F5A4975FCDBE10FF883151E /* TmuxMobileClient.swift */; };
 /* End PBXBuildFile section */
 
@@ -44,9 +46,9 @@
 		2BFB2C79609803E2B4C2FCE0 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
 		40CC4FDD472C9BEC6911F07B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		51F2481F4D039725B9FA64CB /* ConnectionConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionConfig.swift; sourceTree = "<group>"; };
-		5B4C7E5655C30729F759BFA6 /* ConversationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationView.swift; sourceTree = "<group>"; };
 		5E974272C8C1DFAFFAEBCC1D /* ListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListView.swift; sourceTree = "<group>"; };
 		7B01BA799F90D55E44237D2D /* ConnectionStatusBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionStatusBar.swift; sourceTree = "<group>"; };
+		8F26E7D8A5100EA54608A2DC /* TerminalAccessoryBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalAccessoryBar.swift; sourceTree = "<group>"; };
 		92140B064EB32C0F41F14E99 /* TmuxMobileTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TmuxMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		96B4F92057C67958156AB28A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		9B20320297704FBC07195D75 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -55,8 +57,9 @@
 		CB24B3F37FB8676A9C05E37C /* KeychainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainManager.swift; sourceTree = "<group>"; };
 		CE03C4E4CE7EFA12E1C02231 /* StateCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StateCache.swift; sourceTree = "<group>"; };
 		CE4CEB4A503D2DCC2C51127A /* ModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTests.swift; sourceTree = "<group>"; };
-		CE513ABBF97DF82DB64AC4AE /* InputBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputBar.swift; sourceTree = "<group>"; };
+		D76A015631470F92623FAA09 /* TerminalSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalSession.swift; sourceTree = "<group>"; };
 		DB64071EEB54F9E99CA3A1A5 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		EB09D35277D91EB41F31F826 /* TerminalHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalHostView.swift; sourceTree = "<group>"; };
 		F0646C25223123D94BC13A6D /* TmuxMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = TmuxMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -66,6 +69,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BAA7395907A7BFBB995C096D /* Citadel in Frameworks */,
+				93A94E9FF702D4AC4B77D939 /* SwiftTerm in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -76,10 +80,10 @@
 			isa = PBXGroup;
 			children = (
 				7B01BA799F90D55E44237D2D /* ConnectionStatusBar.swift */,
-				5B4C7E5655C30729F759BFA6 /* ConversationView.swift */,
-				CE513ABBF97DF82DB64AC4AE /* InputBar.swift */,
 				5E974272C8C1DFAFFAEBCC1D /* ListView.swift */,
 				9B20320297704FBC07195D75 /* SettingsView.swift */,
+				8F26E7D8A5100EA54608A2DC /* TerminalAccessoryBar.swift */,
+				EB09D35277D91EB41F31F826 /* TerminalHostView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -97,6 +101,7 @@
 			isa = PBXGroup;
 			children = (
 				0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */,
+				D76A015631470F92623FAA09 /* TerminalSession.swift */,
 				9F5A4975FCDBE10FF883151E /* TmuxMobileClient.swift */,
 			);
 			path = Networking;
@@ -179,6 +184,7 @@
 			name = TmuxMobile;
 			packageProductDependencies = (
 				C5D3F8F2E78767E1B66B71F5 /* Citadel */,
+				7FEF0453A19848BA5C6BECFA /* SwiftTerm */,
 			);
 			productName = TmuxMobile;
 			productReference = F0646C25223123D94BC13A6D /* TmuxMobile.app */;
@@ -232,6 +238,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				C3851075540731FDC8876937 /* XCRemoteSwiftPackageReference "Citadel" */,
+				1276E08A8FD6863A959462D9 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 29D38BA86C3908712A15CAEF /* Products */;
@@ -253,9 +260,7 @@
 				572F945DD5878C610B9B4AE0 /* ConnectionConfig.swift in Sources */,
 				BAD995CFAF27C5DAE131AFFC /* ConnectionStatusBar.swift in Sources */,
 				9396B2E50EE7A2F6455E0E84 /* ContentView.swift in Sources */,
-				2742C2BDB9A71C7A17C5BCC5 /* ConversationView.swift in Sources */,
 				026C268B9334BB664AFAADE5 /* HistoryResponse.swift in Sources */,
-				890E3460FEE2BB7F50BC7B4B /* InputBar.swift in Sources */,
 				79E8C742802138E841C0DF71 /* KeychainManager.swift in Sources */,
 				54171BED19CFAABA746F7BCD /* ListView.swift in Sources */,
 				5034C35597A04308E8DC80C7 /* SSHClient.swift in Sources */,
@@ -263,6 +268,9 @@
 				9CB227F89B57DB1633360462 /* SettingsView.swift in Sources */,
 				4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */,
 				2B9FD9BB8FD42982668E697D /* StateCache.swift in Sources */,
+				6AD28CF0E198B909D35569F1 /* TerminalAccessoryBar.swift in Sources */,
+				DAE740A7CDAF5B753277182F /* TerminalHostView.swift in Sources */,
+				D944E7B5FCAE326578E3E6D1 /* TerminalSession.swift in Sources */,
 				C6D773D9ADA2F08710A40A03 /* TmuxMobileApp.swift in Sources */,
 				E1B9AEE3B94A631653BF7227 /* TmuxMobileClient.swift in Sources */,
 			);
@@ -523,6 +531,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		1276E08A8FD6863A959462D9 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/migueldeicaza/SwiftTerm.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.13.0;
+			};
+		};
 		C3851075540731FDC8876937 /* XCRemoteSwiftPackageReference "Citadel" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/orlandos-nl/Citadel.git";
@@ -534,6 +550,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		7FEF0453A19848BA5C6BECFA /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1276E08A8FD6863A959462D9 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
+		};
 		C5D3F8F2E78767E1B66B71F5 /* Citadel */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = C3851075540731FDC8876937 /* XCRemoteSwiftPackageReference "Citadel" */;
