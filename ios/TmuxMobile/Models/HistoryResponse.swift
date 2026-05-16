@@ -7,7 +7,7 @@ struct HistoryResponse: Codable, Sendable {
     let truncated: Bool
 }
 
-/// Response from `tmux-mobile send`.
+/// Response from `tmux-mobile send` / `kill` / `rename` — same shape.
 struct SendResponse: Codable, Sendable {
     let ok: Bool
     let error: String?
@@ -16,4 +16,12 @@ struct SendResponse: Codable, Sendable {
         self.ok = ok
         self.error = error
     }
+}
+
+/// Response from `tmux-mobile create` — also includes the new session id.
+struct CreateResponse: Codable, Sendable {
+    let ok: Bool
+    let id: Int?
+    let name: String?
+    let error: String?
 }

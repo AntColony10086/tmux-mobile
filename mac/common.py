@@ -187,27 +187,10 @@ def compute_new_lines(current: list[str], last_capture: list[str]) -> list[str]:
     animations, status bar updates) so anchoring on it produces millions of
     false "new line" events.
 
-    Layout of each capture (top → bottom):
-        [scrollback lines  …  visible lines]
-                                ^^^^^^^^^^^^ unstable across redraws
-
-    Algorithm:
-      1. Place an anchor of ANCHOR_SIZE lines inside the scrollback region of
-         last_capture, far enough from the bottom that even with a 60-line
-         visible region it stays in scrollback territory.
-      2. Find that anchor's position in current. Scrollback content doesn't
-         move except by appending below, so the anchor matches at the same
-         (or higher) offset.
-      3. Count how many lines followed the anchor in last_capture
-         (`prev_after_anchor`). The corresponding lines in current at the same
-         offsets are already-known content; everything *beyond* them is new.
-      4. If the anchor isn't found, the pane was cleared / scrolled past
-         entirely — treat the entire current capture as new.
-
-    For very short buffers (less than VISIBLE_REGION_GUESS + ANCHOR_SIZE), the
-    anchor is forced down to the end. The algorithm degenerates to the simpler
-    "anchor at end" approach. False positives are still possible but rare when
-    the buffer is that small.
+    Algorithm: anchor in scrollback (above visible) → find in current → return
+    everything beyond what was known last time. Short-buffer fallback anchors
+    at the tail and accepts TUI false positives (the append-time stability
+    filter — see `compute_committable_lines` — catches them downstream).
     """
     current = strip_trailing_empty(current)
     last_capture = strip_trailing_empty(last_capture)
@@ -217,10 +200,6 @@ def compute_new_lines(current: list[str], last_capture: list[str]) -> list[str]:
     if not current:
         return []
 
-    # Short-buffer fallback: less than ~80 lines means we can't safely place an
-    # anchor above the visible region. Use the simple "anchor at tail" approach.
-    # This may produce false positives on TUI redraws when the buffer is small,
-    # but in practice buffers grow past 80 lines within seconds of normal use.
     if len(last_capture) < VISIBLE_REGION_GUESS + ANCHOR_SIZE:
         anchor_size = min(ANCHOR_SIZE, len(last_capture))
         anchor = last_capture[-anchor_size:]
@@ -229,13 +208,11 @@ def compute_new_lines(current: list[str], last_capture: list[str]) -> list[str]:
                 return current[i + anchor_size :]
         return current
 
-    # Place anchor inside scrollback (above the visible region).
     anchor_end = len(last_capture) - VISIBLE_REGION_GUESS
     anchor_start = anchor_end - ANCHOR_SIZE
     anchor = last_capture[anchor_start:anchor_end]
     prev_after_anchor = len(last_capture) - anchor_end
 
-    # Search current backward for the last occurrence of the anchor.
     found_at = -1
     for i in range(len(current) - ANCHOR_SIZE, -1, -1):
         if current[i : i + ANCHOR_SIZE] == anchor:
@@ -243,15 +220,68 @@ def compute_new_lines(current: list[str], last_capture: list[str]) -> list[str]:
             break
 
     if found_at == -1:
-        # Anchor not found — pane cleared or huge output scrolled past.
         return current
 
     after_in_current = current[found_at + ANCHOR_SIZE :]
     if prev_after_anchor <= len(after_in_current):
         return after_in_current[prev_after_anchor:]
-    # Current has fewer lines after anchor than previous did — unusual (pane
-    # shrunk, content trimmed). Conservatively report nothing new.
     return []
+
+
+def compute_committable_lines(
+    current: list[str],
+    last_capture: list[str],
+    recent_log_set: set[str],
+) -> list[str]:
+    """Return lines that are safe to commit to the log this scan cycle.
+
+    The "stability" rule: a line is committable only if it appears in BOTH the
+    current capture and the previous one (i.e. it stayed put for at least one
+    scan interval). This is the core TUI-noise defense:
+
+      • A spinner row like `✶ Garnishing… (46s)` becomes `(52s)` next scan.
+        Neither variant appears in both captures → never committed.
+      • A status bar that updates every second (`X% · 1.9k tokens`) is volatile
+        for the same reason.
+      • Real emitted output (a finished line of a Claude response, a shell
+        command result, a print() line) lands and stays — it shows up in two
+        consecutive captures and gets committed on the second scan, with one
+        scan-interval (2s default) of latency.
+
+    Layered with `recent_log_set` so we never re-commit lines already logged.
+    Preserves order from `current`. Skips empty lines and dedupes within the
+    batch.
+
+    Trade-offs:
+      • A line printed and overwritten within a single 2-second window will be
+        lost (we never see it twice). Acceptable for AI-agent monitoring.
+      • A sustained burst exceeding the capture window (~500 lines per scan)
+        loses anything that scrolled past entirely. Same as before.
+    """
+    current = strip_trailing_empty(current)
+    last_capture = strip_trailing_empty(last_capture)
+    if not current:
+        return []
+    previous_set = {ln.rstrip() for ln in last_capture if ln.strip()}
+
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in current:
+        stripped = raw.rstrip()
+        if not stripped:
+            continue
+        if stripped in seen:
+            continue
+        if stripped in recent_log_set:
+            continue
+        if stripped not in previous_set:
+            # Line is in current but not previous → volatile (just appeared, may
+            # be the cursor row mid-write or a spinner frame). Wait one more
+            # scan to see if it sticks.
+            continue
+        out.append(raw)
+        seen.add(stripped)
+    return out
 
 
 # ---------------------------------------------------------------------------

@@ -63,6 +63,38 @@ final class TmuxMobileClient: Sendable {
         }
     }
 
+    /// `tmux-mobile create <name>` — create a new detached tmux session.
+    /// Returns the session id assigned by tmux.
+    @discardableResult
+    func createSession(name: String) async throws -> Int? {
+        let quoted = shellSingleQuote(name)
+        let output = try await transport.run("tmux-mobile create \(quoted)")
+        let resp = try decode(CreateResponse.self, from: output)
+        if !resp.ok {
+            throw SSHError.executionFailed(resp.error ?? "create failed")
+        }
+        return resp.id
+    }
+
+    /// `tmux-mobile kill <id>` — kill a tmux session.
+    func killSession(id: Int) async throws {
+        let output = try await transport.run("tmux-mobile kill \(id)")
+        let resp = try decode(SendResponse.self, from: output)
+        if !resp.ok {
+            throw SSHError.executionFailed(resp.error ?? "kill failed")
+        }
+    }
+
+    /// `tmux-mobile rename <id> <new-name>` — rename a tmux session.
+    func renameSession(id: Int, newName: String) async throws {
+        let quoted = shellSingleQuote(newName)
+        let output = try await transport.run("tmux-mobile rename \(id) \(quoted)")
+        let resp = try decode(SendResponse.self, from: output)
+        if !resp.ok {
+            throw SSHError.executionFailed(resp.error ?? "rename failed")
+        }
+    }
+
     // MARK: - JSON helpers
 
     private func decode<T: Decodable>(_ type: T.Type, from raw: String) throws -> T {

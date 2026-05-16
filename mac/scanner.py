@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from common import (  # noqa: E402
     CAPTURE_LINES,
+    DEDUP_LOOKBACK_LINES,
     IDLE_THRESHOLD_SECONDS,
     PREVIEW_LINES,
     SCAN_INTERVAL_SECONDS,
@@ -31,7 +32,7 @@ from common import (  # noqa: E402
     SessionInfo,
     append_log_lines,
     atomic_write_json,
-    compute_new_lines,
+    compute_committable_lines,
     count_log_lines,
     data_dir,
     int_to_tmux_id,
@@ -40,6 +41,7 @@ from common import (  # noqa: E402
     now_epoch,
     now_iso,
     parse_iso_epoch,
+    read_log_tail,
     read_state,
     run_tmux,
     state_path,
@@ -143,7 +145,9 @@ def scan_once(prev_state: dict) -> dict:
 
         last_capture = _last_captures.get(sess.id, [])
         try:
-            new_lines = compute_new_lines(capture, last_capture)
+            recent_tail, _, _ = read_log_tail(sess.id, DEDUP_LOOKBACK_LINES)
+            recent_set = {ln.rstrip() for ln in recent_tail if ln.strip()}
+            new_lines = compute_committable_lines(capture, last_capture, recent_set)
         except Exception as e:
             print(f"diff error for s{sess.id}: {e}", file=sys.stderr)
             new_lines = []

@@ -316,6 +316,56 @@ final class AppState {
         }
     }
 
+    // MARK: - Session CRUD
+
+    /// Create a new tmux session. Triggers an immediate state refresh on success.
+    /// Returns nil on success, or an error message on failure.
+    @discardableResult
+    func createSession(name: String) async -> String? {
+        guard !name.isEmpty else { return "Name is empty" }
+        do {
+            _ = try await client.createSession(name: name)
+            await pollListOnce()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Kill a tmux session. Triggers an immediate state refresh on success.
+    /// Returns nil on success, or an error message on failure.
+    @discardableResult
+    func killSession(id: Int) async -> String? {
+        do {
+            try await client.killSession(id: id)
+            // Clean up local history cache for this session.
+            history.removeValue(forKey: id)
+            await StateCache.shared.clearHistory(for: id)
+            // If we were viewing this session, pop back to the list.
+            if case .conversation(let s) = screen, s == id {
+                returnToList()
+            }
+            await pollListOnce()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Rename a tmux session. Triggers an immediate state refresh on success.
+    /// Returns nil on success, or an error message on failure.
+    @discardableResult
+    func renameSession(id: Int, newName: String) async -> String? {
+        guard !newName.isEmpty else { return "Name is empty" }
+        do {
+            try await client.renameSession(id: id, newName: newName)
+            await pollListOnce()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     // MARK: - App lifecycle
 
     private func observeAppLifecycle() {

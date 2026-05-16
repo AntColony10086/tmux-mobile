@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import common  # noqa: E402
 from common import (  # noqa: E402
     ANCHOR_SIZE,
+    compute_committable_lines,
     compute_new_lines,
     int_to_tmux_id,
     strip_trailing_empty,
@@ -157,6 +158,83 @@ class TestComputeNewLines(unittest.TestCase):
         new_emitted = [f"emit {i}" for i in range(50)]
         cur = scrollback + cur_visible + new_emitted
         self.assertEqual(compute_new_lines(cur, prev), new_emitted)
+
+
+class TestComputeCommittableLines(unittest.TestCase):
+    """The 'line settles for 2 scans' algorithm — defends against TUI redraws."""
+
+    def test_first_scan_commits_nothing(self):
+        # No previous capture → no line is "stable yet" → nothing commits.
+        self.assertEqual(compute_committable_lines(["a", "b", "c"], [], set()), [])
+
+    def test_lines_present_in_both_commit(self):
+        prev = ["a", "b", "c"]
+        cur = ["a", "b", "c"]
+        self.assertEqual(compute_committable_lines(cur, prev, set()), ["a", "b", "c"])
+
+    def test_volatile_line_excluded(self):
+        # spinner: "tick 5s" → "tick 6s" — neither appears in both captures.
+        prev = ["intro", "tick 5s"]
+        cur = ["intro", "tick 6s"]
+        self.assertEqual(compute_committable_lines(cur, prev, set()), ["intro"])
+
+    def test_real_new_line_settles_on_second_scan(self):
+        # Scan 1: line "new" appears for the first time → not stable yet → skipped.
+        # Scan 2: line "new" is still there → committed.
+        prev_t1 = ["a", "b"]
+        cur_t1 = ["a", "b", "new"]
+        result_t1 = compute_committable_lines(cur_t1, prev_t1, set())
+        self.assertEqual(result_t1, ["a", "b"])  # "new" not yet stable
+        # Now simulate scan 2 with the same "new" line still visible.
+        prev_t2 = cur_t1
+        cur_t2 = ["a", "b", "new"]
+        recent_set = {"a", "b"}  # we just logged these
+        result_t2 = compute_committable_lines(cur_t2, prev_t2, recent_set)
+        self.assertEqual(result_t2, ["new"])
+
+    def test_recent_log_filters_already_committed(self):
+        prev = ["a", "b", "c"]
+        cur = ["a", "b", "c", "d"]
+        recent_set = {"a", "b", "c"}
+        # d is not stable (no prev counterpart), a/b/c are filtered.
+        self.assertEqual(compute_committable_lines(cur, prev, recent_set), [])
+
+    def test_empty_lines_skipped(self):
+        prev = ["", "  ", "alpha", "beta"]
+        cur = ["", "  ", "alpha", "beta"]
+        self.assertEqual(compute_committable_lines(cur, prev, set()), ["alpha", "beta"])
+
+    def test_in_batch_dedup(self):
+        prev = ["x", "x"]   # `x` is in prev
+        cur = ["x", "x", "x"]
+        self.assertEqual(compute_committable_lines(cur, prev, set()), ["x"])
+
+    def test_claude_spinner_pattern_filtered(self):
+        # Simulated Claude Code TUI: stable conversation rows + changing spinner.
+        scrollback = ["> Hello", "Claude: hi there"]
+        prev_visible = [
+            "✶ Garnishing… (46s · ↑ 1.9k tokens)",
+            "  ⏵⏵ bypass permissions",
+        ]
+        cur_visible = [
+            "✶ Garnishing… (52s · ↑ 2.3k tokens)",   # spinner advanced
+            "  ⏵⏵ bypass permissions",                # this row stayed
+        ]
+        prev = scrollback + prev_visible
+        cur = scrollback + cur_visible
+        result = compute_committable_lines(cur, prev, set())
+        # Stable rows (scrollback + the unchanged status row) commit;
+        # the spinner row is volatile and is dropped.
+        self.assertEqual(result, [
+            "> Hello",
+            "Claude: hi there",
+            "  ⏵⏵ bypass permissions",
+        ])
+
+    def test_trailing_empty_lines_ignored(self):
+        prev = ["a", "b", "", "", ""]
+        cur = ["a", "b", "", "", ""]
+        self.assertEqual(compute_committable_lines(cur, prev, set()), ["a", "b"])
 
 
 class TestLogIO(unittest.TestCase):
@@ -336,6 +414,28 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertFalse(data["ok"])
         self.assertIn("not found", data["error"])
+
+    def test_kill_nonexistent_session(self):
+        code, data = self._run("kill", "9999")
+        self.assertEqual(code, 1)
+        self.assertFalse(data["ok"])
+        self.assertIn("not found", data["error"])
+
+    def test_rename_nonexistent_session(self):
+        code, data = self._run("rename", "9999", "newname")
+        self.assertEqual(code, 1)
+        self.assertFalse(data["ok"])
+        self.assertIn("not found", data["error"])
+
+    def test_create_rejects_bad_chars(self):
+        code, data = self._run("create", "foo:bar")
+        self.assertEqual(code, 1)
+        self.assertFalse(data["ok"])
+
+    def test_rename_rejects_empty(self):
+        code, data = self._run("rename", "9999", "   ")
+        self.assertEqual(code, 1)
+        self.assertFalse(data["ok"])
 
 
 if __name__ == "__main__":

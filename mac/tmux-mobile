@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """tmux-mobile CLI — invoked by the iPhone app over SSH.
 
-Three subcommands:
+Subcommands:
   get                                — output current state.json
   history <id> [--since N] [--tail M]— output incremental or tail history for one session
   send <id> <text> [--no-enter]      — send text + optional Enter via tmux send-keys
+  create <name>                      — create a new tmux session
+  kill <id>                          — kill a tmux session
+  rename <id> <new-name>             — rename a tmux session
 """
 
 from __future__ import annotations
@@ -128,6 +131,153 @@ def cmd_send(args) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Subcommand: create
+
+def cmd_create(args) -> None:
+    name: str = args.name.strip()
+    if not name:
+        _fail("session name is empty")
+        return
+    # tmux session names can't contain ':' or '.' (used as targeting separators)
+    if ":" in name or "." in name:
+        _fail("session name cannot contain ':' or '.'")
+        return
+
+    # Refuse if a session with that name already exists.
+    try:
+        check = subprocess.run(
+            ["tmux", "has-session", "-t", f"={name}"],
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+        )
+        if check.returncode == 0:
+            _fail(f"session '{name}' already exists")
+            return
+    except subprocess.TimeoutExpired:
+        _fail("tmux not responding")
+        return
+
+    try:
+        # -d: detached. The session is created but the user is not attached.
+        r = subprocess.run(
+            ["tmux", "new-session", "-d", "-s", name],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+        )
+        if r.returncode != 0:
+            _fail(f"new-session failed: {r.stderr.strip()}")
+            return
+    except subprocess.TimeoutExpired:
+        _fail("tmux new-session timed out")
+        return
+
+    # Look up the freshly assigned session_id so we can return it to the caller.
+    # Use list-sessions -F to filter by exact name (more reliable across tmux
+    # versions than `display-message -t =name`).
+    try:
+        lookup = subprocess.run(
+            ["tmux", "list-sessions", "-F", "#{session_id}|#{session_name}"],
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+        )
+        if lookup.returncode != 0:
+            _emit({"ok": True, "name": name})
+            return
+        for line in lookup.stdout.splitlines():
+            parts = line.split("|", 1)
+            if len(parts) == 2 and parts[1] == name:
+                sid = int(parts[0].lstrip("$"))
+                _emit({"ok": True, "id": sid, "name": name})
+                return
+        _emit({"ok": True, "name": name})  # created but couldn't find in list
+    except (subprocess.TimeoutExpired, ValueError):
+        _emit({"ok": True, "name": name})
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: kill
+
+def cmd_kill(args) -> None:
+    sid: int = args.session_id
+    target = int_to_tmux_id(sid)
+    try:
+        check = subprocess.run(
+            ["tmux", "has-session", "-t", target],
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+        )
+    except subprocess.TimeoutExpired:
+        _fail("tmux not responding")
+        return
+    if check.returncode != 0:
+        _fail(f"session {target} not found")
+        return
+
+    try:
+        r = subprocess.run(
+            ["tmux", "kill-session", "-t", target],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+        )
+        if r.returncode != 0:
+            _fail(f"kill-session failed: {r.stderr.strip()}")
+            return
+    except subprocess.TimeoutExpired:
+        _fail("tmux kill-session timed out")
+        return
+    _emit({"ok": True, "id": sid})
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: rename
+
+def cmd_rename(args) -> None:
+    sid: int = args.session_id
+    new_name: str = args.new_name.strip()
+    target = int_to_tmux_id(sid)
+    if not new_name:
+        _fail("new name is empty")
+        return
+    if ":" in new_name or "." in new_name:
+        _fail("session name cannot contain ':' or '.'")
+        return
+
+    try:
+        check = subprocess.run(
+            ["tmux", "has-session", "-t", target],
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+        )
+    except subprocess.TimeoutExpired:
+        _fail("tmux not responding")
+        return
+    if check.returncode != 0:
+        _fail(f"session {target} not found")
+        return
+
+    try:
+        r = subprocess.run(
+            ["tmux", "rename-session", "-t", target, new_name],
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+        )
+        if r.returncode != 0:
+            _fail(f"rename failed: {r.stderr.strip()}")
+            return
+    except subprocess.TimeoutExpired:
+        _fail("tmux rename-session timed out")
+        return
+    _emit({"ok": True, "id": sid, "name": new_name})
+
+
+# ---------------------------------------------------------------------------
 # argparse
 
 def build_parser() -> argparse.ArgumentParser:
@@ -150,6 +300,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("text", help="text to send literally")
     s.add_argument("--no-enter", action="store_true", help="suppress the trailing Enter")
     s.set_defaults(func=cmd_send)
+
+    c = sub.add_parser("create", help="create a new detached tmux session")
+    c.add_argument("name", help="name for the new session (no ':' or '.')")
+    c.set_defaults(func=cmd_create)
+
+    k = sub.add_parser("kill", help="kill an existing tmux session")
+    k.add_argument("session_id", type=int)
+    k.set_defaults(func=cmd_kill)
+
+    r = sub.add_parser("rename", help="rename an existing tmux session")
+    r.add_argument("session_id", type=int)
+    r.add_argument("new_name", help="new name (no ':' or '.')")
+    r.set_defaults(func=cmd_rename)
 
     return p
 
