@@ -144,17 +144,38 @@ final class TerminalSession {
         Task { try? await outbound.write(buf) }
     }
 
-    /// Synthesize a wheel-up mouse event for tmux. Coords (1,1) target the
-    /// top-left of the active pane — tmux only cares which pane owns the
-    /// coordinate, not the exact cell. With `mouse on`, tmux maps this to its
-    /// configured wheel-up binding (in our user's config, throttled page-up).
+    /// Scroll the active pane back one page. Uses keyboard sequences, not
+    /// SGR mouse events — tmux mouse handling depends on `set mouse on`
+    /// being effective AND on inner apps not stealing mouse, neither of
+    /// which we can guarantee here. Keyboard sequences hit tmux's key
+    /// tables directly.
+    ///
+    /// Sequence: `S-PageUp` then `PageUp`.
+    ///   - `S-PageUp` is bound in the user's root table to `copy-mode -u`
+    ///     (enter copy-mode + scroll up half page). In copy-mode-vi it is
+    ///     unbound by default, so calling it while already in copy-mode is
+    ///     a no-op.
+    ///   - `PageUp` does nothing in the root table (shell ignores) but in
+    ///     copy-mode-vi is `halfpage-up`. So calling it after `S-PageUp`
+    ///     scrolls another half page either way.
+    /// Combined effect: each call scrolls roughly one full page back,
+    /// idempotent on the copy-mode entry.
     func sendWheelUp() {
-        write(ArraySlice(Array("\u{1B}[<64;1;1M".utf8)))
+        // S-PageUp:  ESC [ 5 ; 2 ~  (xterm modifier 2 = shift)
+        write(ArraySlice([0x1B, 0x5B, 0x35, 0x3B, 0x32, 0x7E]))
+        // PageUp:    ESC [ 5 ~
+        write(ArraySlice([0x1B, 0x5B, 0x35, 0x7E]))
     }
 
-    /// Synthesize a wheel-down mouse event for tmux. See `sendWheelUp`.
+    /// Scroll the active pane forward one half page. In copy-mode-vi
+    /// (default), `PageDown` = `halfpage-down`. In the root table the
+    /// shell ignores it harmlessly, so this is only effective once the
+    /// user has scrolled up first (which puts them in copy-mode). That's
+    /// the natural flow anyway — you only scroll forward after scrolling
+    /// back.
     func sendWheelDown() {
-        write(ArraySlice(Array("\u{1B}[<65;1;1M".utf8)))
+        // PageDown:  ESC [ 6 ~
+        write(ArraySlice([0x1B, 0x5B, 0x36, 0x7E]))
     }
 
     /// Push a window-size change to the remote PTY (SSH WINDOW_CHANGE message).

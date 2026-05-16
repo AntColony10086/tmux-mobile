@@ -8,9 +8,6 @@ import UIKit
 /// size. Subsequent layout changes (rotation, keyboard show/hide, Split View)
 /// forward as SIGWINCH-equivalent resize messages over SSH.
 ///
-/// Constructs its own `TerminalAccessoryBar` as `inputAccessoryView` so the
-/// soft keyboard gets `Esc / Tab / Ctrl / arrows / ⌃C ⌃D ⌃Z` for free.
-///
 /// Installs a UIPanGestureRecognizer directly on the SwiftTerm view that
 /// translates vertical drags into tmux wheel events. A SwiftUI
 /// `simultaneousGesture` doesn't work here because `TerminalView` is a
@@ -64,6 +61,11 @@ struct TerminalHostView: UIViewRepresentable {
         // TerminalView its own accessory caused the keyboard frame to
         // differ from the TextField's, which made SwiftUI's keyboard-
         // avoidance jitter on first-responder swaps.
+        //
+        // SwiftTerm's setupAccessoryView() installs its own default
+        // `TerminalAccessory` during init — explicitly clear it so we
+        // get a plain keyboard.
+        view.inputAccessoryView = nil
 
         context.coordinator.session = session
         context.coordinator.terminalView = view
@@ -97,17 +99,19 @@ struct TerminalHostView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: TerminalView, context: Context) {
-        if isActive {
-            if !uiView.isFirstResponder {
-                DispatchQueue.main.async {
-                    _ = uiView.becomeFirstResponder()
-                }
+        // Drive first-responder ONLY on transitions, never every layout
+        // pass. Otherwise tapping the text field triggers a keyboard
+        // frame change → layout → updateUIView → terminal steals first
+        // responder back → text field loses focus = "tap does nothing".
+        let was = context.coordinator.wasActive
+        if isActive && !was {
+            DispatchQueue.main.async {
+                _ = uiView.becomeFirstResponder()
             }
-        } else {
-            if uiView.isFirstResponder {
-                uiView.resignFirstResponder()
-            }
+        } else if !isActive && was {
+            uiView.resignFirstResponder()
         }
+        context.coordinator.wasActive = isActive
     }
 
     func makeCoordinator() -> Coordinator {
@@ -119,6 +123,11 @@ struct TerminalHostView: UIViewRepresentable {
         weak var session: TerminalSession?
         weak var terminalView: TerminalView?
         var onSwipeEvent: ((String) -> Void)?
+        /// Tracked across updateUIView calls so we only flip first-responder
+        /// state on the actual `isActive` transition, not on every layout pass.
+        /// Defaults to true so the initial render's makeUIView is the only
+        /// first becomeFirstResponder.
+        var wasActive: Bool = true
         private var didStartSession = false
 
         /// How many points of finger travel equal one tmux wheel tick.
