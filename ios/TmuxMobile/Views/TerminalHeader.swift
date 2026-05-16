@@ -46,7 +46,7 @@ struct TerminalHeader: View {
                 .accessibilityLabel("Close session")
         }
         .padding(.horizontal, 12)
-        .frame(height: 44)
+        .frame(minHeight: 44)
         .background(Color(.systemBackground))
     }
 }
