@@ -10,6 +10,14 @@ import UIKit
 ///
 /// Constructs its own `TerminalAccessoryBar` as `inputAccessoryView` so the
 /// soft keyboard gets `Esc / Tab / Ctrl / arrows / ⌃C ⌃D ⌃Z` for free.
+///
+/// Installs a UIPanGestureRecognizer directly on the SwiftTerm view that
+/// translates vertical drags into tmux wheel events. A SwiftUI
+/// `simultaneousGesture` doesn't work here because `TerminalView` is a
+/// `UIScrollView` subclass and its internal pan gesture takes priority over
+/// any SwiftUI gesture attached to a wrapping view. Putting the recognizer
+/// on the view itself, with a delegate that allows simultaneous recognition,
+/// lets us coexist with whatever SwiftTerm has installed.
 struct TerminalHostView: UIViewRepresentable {
     let session: TerminalSession
 
@@ -18,9 +26,10 @@ struct TerminalHostView: UIViewRepresentable {
         view.terminalDelegate = context.coordinator
         view.backgroundColor = .black
         view.layer.backgroundColor = UIColor.black.cgColor
-        // We synthesize tmux wheel events ourselves from a SwiftUI swipe
-        // (see TerminalScreen). Letting SwiftTerm forward iOS taps as mouse
-        // button presses would interfere with tmux's pane focus/selection.
+        // We synthesize tmux wheel events ourselves from a UIPan gesture
+        // (see installScrollbackGesture below). Letting SwiftTerm forward
+        // iOS taps as mouse button presses would interfere with tmux's
+        // pane focus/selection.
         view.allowMouseReporting = false
         // Slightly larger default font than SwiftTerm's tiny default —
         // legible on iPad without being absurd on iPhone.
@@ -33,6 +42,7 @@ struct TerminalHostView: UIViewRepresentable {
 
         context.coordinator.session = session
         context.coordinator.terminalView = view
+        context.coordinator.installScrollbackGesture(on: view)
 
         session.onBytes = { [weak view] data in
             guard let view else { return }
@@ -58,10 +68,60 @@ struct TerminalHostView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, TerminalViewDelegate {
+    final class Coordinator: NSObject, TerminalViewDelegate, UIGestureRecognizerDelegate {
         weak var session: TerminalSession?
         weak var terminalView: TerminalView?
         private var didStartSession = false
+
+        /// How many points of finger travel equal one tmux wheel tick. The
+        /// user's tmux config throttles wheel events to 1 page per 350ms
+        /// anyway, so a larger step here keeps us comfortably under that.
+        private let scrollStep: CGFloat = 40
+
+        /// Cumulative vertical translation already converted to wheel events
+        /// during the current pan. Reset on .began / .ended.
+        private var emittedScroll: CGFloat = 0
+
+        func installScrollbackGesture(on view: TerminalView) {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handleScrollbackPan(_:)))
+            pan.delegate = self
+            pan.maximumNumberOfTouches = 1
+            view.addGestureRecognizer(pan)
+        }
+
+        @objc private func handleScrollbackPan(_ gesture: UIPanGestureRecognizer) {
+            guard let session = session, let view = terminalView else { return }
+            switch gesture.state {
+            case .began:
+                emittedScroll = 0
+            case .changed:
+                let y = gesture.translation(in: view).y
+                let delta = y - emittedScroll
+                guard abs(delta) >= scrollStep else { return }
+                let ticks = Int(delta / scrollStep)
+                if ticks > 0 {
+                    // Finger moved down → reveal older content (wheel up).
+                    for _ in 0..<ticks { session.sendWheelUp() }
+                } else if ticks < 0 {
+                    for _ in 0..<(-ticks) { session.sendWheelDown() }
+                }
+                emittedScroll += CGFloat(ticks) * scrollStep
+            case .ended, .cancelled, .failed:
+                emittedScroll = 0
+            default:
+                break
+            }
+        }
+
+        // UIGestureRecognizerDelegate: let our pan coexist with the
+        // UIScrollView's built-in pan and any selection / long-press gestures
+        // SwiftTerm installs. Without this the scroll view swallows touches.
+        nonisolated func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            return true
+        }
 
         nonisolated func send(source: TerminalView, data: ArraySlice<UInt8>) {
             // UIKit delegate callbacks land on the main thread; safely hop
