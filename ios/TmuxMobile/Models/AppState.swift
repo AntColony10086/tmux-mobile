@@ -324,4 +324,13 @@ final class AppState {
         activeTerminal = nil
         expandedSessionId = nil
     }
+
+    /// Switch the live terminal to another session. Closes the current PTY
+    /// and opens a new one for `newId`. The view layer relies on
+    /// `expandedSessionId` being part of `TerminalHostView`'s SwiftUI identity
+    /// so the underlying UIView is rebuilt for the new session.
+    func switchTo(_ newId: Int) {
+        guard newId != expandedSessionId else { return }
+        expandSession(newId)   // expandSession already collapses any prior terminal
+    }
 }

@@ -14,6 +14,7 @@ struct TerminalScreen: View {
                 TerminalHeader(session: session, onBack: appState.collapseSession)
                 Divider()
                 TerminalHostView(session: terminal)
+                    .id(terminal.sessionId)
                     .background(Color.black)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if case .docked = appState.config.inputBarMode {
