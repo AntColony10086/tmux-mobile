@@ -1,0 +1,95 @@
+import Foundation
+
+/// Direct SSH-tmux client. No daemon required. Every method runs one remote
+/// command on the user's Mac via the existing `SSHTransport`.
+///
+/// PATH is set explicitly so the SSH non-interactive shell can find tmux
+/// regardless of the user's `.zshrc` / `.zshenv` / `.profile`. We cover both
+/// Apple Silicon (`/opt/homebrew/bin`) and Intel (`/usr/local/bin`) Homebrew
+/// layouts and append whatever the SSH session already has on `$PATH`.
+actor SSHTmuxClient {
+    /// Prepended to every remote command. Exposed `internal` for unit tests.
+    static let pathPrefix = "PATH=/opt/homebrew/bin:/usr/local/bin:$PATH "
+
+    private let transport: SSHTransport
+
+    init(transport: SSHTransport = SSHTransport()) {
+        self.transport = transport
+    }
+
+    func connect(config: ConnectionConfig, password: String) async throws {
+        try await transport.connect(
+            host: config.host,
+            port: config.port,
+            username: config.username,
+            password: password
+        )
+    }
+
+    func disconnect() async {
+        await transport.disconnect()
+    }
+
+    var isConnected: Bool {
+        get async { await transport.isConnected }
+    }
+
+    // MARK: - Session operations
+
+    /// `tmux list-sessions -F "..."` — returns the live session list.
+    func listSessions() async throws -> [TmuxSession] {
+        let cmd = Self.pathPrefix
+            + "tmux list-sessions -F "
+            + "'#{session_id}|#{session_name}|#{session_attached}|#{session_windows}' "
+            + "2>/dev/null || true"
+        let raw = try await transport.run(cmd)
+        return Self.parseSessions(raw)
+    }
+
+    /// `tmux new-session -d -s NAME`. Caller re-fetches list afterwards.
+    func createSession(name: String) async throws {
+        let quoted = shellSingleQuote(name)
+        let cmd = Self.pathPrefix + "tmux new-session -d -s \(quoted)"
+        _ = try await transport.run(cmd)
+    }
+
+    /// `tmux kill-session -t $N`.
+    func killSession(id: Int) async throws {
+        let cmd = Self.pathPrefix + "tmux kill-session -t \(shellSingleQuote("$\(id)"))"
+        _ = try await transport.run(cmd)
+    }
+
+    /// `tmux rename-session -t $N NEW`.
+    func renameSession(id: Int, newName: String) async throws {
+        let cmd = Self.pathPrefix
+            + "tmux rename-session -t \(shellSingleQuote("$\(id)")) "
+            + shellSingleQuote(newName)
+        _ = try await transport.run(cmd)
+    }
+
+    // MARK: - Parser
+
+    /// Parse `tmux list-sessions -F` output into [TmuxSession].
+    /// Format: `$N|name|attached|windows` per line. Blank and malformed lines
+    /// are dropped silently.
+    static func parseSessions(_ raw: String) -> [TmuxSession] {
+        var out: [TmuxSession] = []
+        for line in raw.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
+            let parts = line.split(separator: "|", omittingEmptySubsequences: false)
+            guard parts.count == 4 else { continue }
+            guard parts[0].hasPrefix("$"),
+                  let id = Int(parts[0].dropFirst())
+            else { continue }
+            guard let attached = Int(parts[2]),
+                  let windows = Int(parts[3])
+            else { continue }
+            out.append(TmuxSession(
+                id: id,
+                name: String(parts[1]),
+                attached: attached == 1,
+                windows: windows
+            ))
+        }
+        return out
+    }
+}

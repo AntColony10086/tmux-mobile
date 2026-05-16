@@ -21,8 +21,10 @@
 		9396B2E50EE7A2F6455E0E84 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40CC4FDD472C9BEC6911F07B /* ContentView.swift */; };
 		93A94E9FF702D4AC4B77D939 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = 7FEF0453A19848BA5C6BECFA /* SwiftTerm */; };
 		9CB227F89B57DB1633360462 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B20320297704FBC07195D75 /* SettingsView.swift */; };
+		A537876916A32C786D5C2199 /* SSHTmuxClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B18225E1F36775CFB8FF1603 /* SSHTmuxClient.swift */; };
 		BAA7395907A7BFBB995C096D /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = C5D3F8F2E78767E1B66B71F5 /* Citadel */; };
 		BAD995CFAF27C5DAE131AFFC /* ConnectionStatusBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B01BA799F90D55E44237D2D /* ConnectionStatusBar.swift */; };
+		BBAB0A45975C59F7500ADEAB /* SSHTmuxClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FEA002D62EC1CC55C1BCA37 /* SSHTmuxClientTests.swift */; };
 		C6D773D9ADA2F08710A40A03 /* TmuxMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17C7275396DE61D1774AF1C3 /* TmuxMobileApp.swift */; };
 		D944E7B5FCAE326578E3E6D1 /* TerminalSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D76A015631470F92623FAA09 /* TerminalSession.swift */; };
 		DAE740A7CDAF5B753277182F /* TerminalHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB09D35277D91EB41F31F826 /* TerminalHostView.swift */; };
@@ -53,7 +55,9 @@
 		96B4F92057C67958156AB28A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		9B20320297704FBC07195D75 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		9F5A4975FCDBE10FF883151E /* TmuxMobileClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxMobileClient.swift; sourceTree = "<group>"; };
+		9FEA002D62EC1CC55C1BCA37 /* SSHTmuxClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHTmuxClientTests.swift; sourceTree = "<group>"; };
 		A48D532FC8FEFC0AF215E232 /* HistoryResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryResponse.swift; sourceTree = "<group>"; };
+		B18225E1F36775CFB8FF1603 /* SSHTmuxClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHTmuxClient.swift; sourceTree = "<group>"; };
 		CB24B3F37FB8676A9C05E37C /* KeychainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainManager.swift; sourceTree = "<group>"; };
 		CE03C4E4CE7EFA12E1C02231 /* StateCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StateCache.swift; sourceTree = "<group>"; };
 		CE4CEB4A503D2DCC2C51127A /* ModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTests.swift; sourceTree = "<group>"; };
@@ -101,6 +105,7 @@
 			isa = PBXGroup;
 			children = (
 				0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */,
+				B18225E1F36775CFB8FF1603 /* SSHTmuxClient.swift */,
 				D76A015631470F92623FAA09 /* TerminalSession.swift */,
 				9F5A4975FCDBE10FF883151E /* TmuxMobileClient.swift */,
 			);
@@ -126,6 +131,7 @@
 			isa = PBXGroup;
 			children = (
 				CE4CEB4A503D2DCC2C51127A /* ModelTests.swift */,
+				9FEA002D62EC1CC55C1BCA37 /* SSHTmuxClientTests.swift */,
 			);
 			path = TmuxMobileTests;
 			sourceTree = "<group>";
@@ -264,6 +270,7 @@
 				79E8C742802138E841C0DF71 /* KeychainManager.swift in Sources */,
 				54171BED19CFAABA746F7BCD /* ListView.swift in Sources */,
 				5034C35597A04308E8DC80C7 /* SSHClient.swift in Sources */,
+				A537876916A32C786D5C2199 /* SSHTmuxClient.swift in Sources */,
 				53D1AEFD5ACA113A2D5E1EF8 /* Session.swift in Sources */,
 				9CB227F89B57DB1633360462 /* SettingsView.swift in Sources */,
 				4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */,
@@ -281,6 +288,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8F965C3916EDF0C78740D6B4 /* ModelTests.swift in Sources */,
+				BBAB0A45975C59F7500ADEAB /* SSHTmuxClientTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

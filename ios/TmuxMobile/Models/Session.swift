@@ -26,6 +26,21 @@ struct TmuxSession: Codable, Identifiable, Hashable, Sendable {
     let logTotalLines: Int
     let logSizeBytes: Int?
 
+    /// Slim init used by the no-daemon `SSHTmuxClient` parser. Other fields
+    /// get neutral defaults; they'll be removed entirely in Task 3.
+    init(id: Int, name: String, attached: Bool, windows: Int) {
+        self.id = id
+        self.name = name
+        self.attached = attached
+        self.windows = windows
+        self.status = .unknown
+        self.lastChangeAt = nil
+        self.preview = []
+        self.logFile = nil
+        self.logTotalLines = 0
+        self.logSizeBytes = nil
+    }
+
     enum CodingKeys: String, CodingKey {
         case id
         case name
