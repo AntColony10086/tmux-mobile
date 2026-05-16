@@ -57,6 +57,7 @@ struct SettingsView: View {
                         Text("中文 (中国)").tag("zh-CN")
                     }
                     Toggle("Auto-append Enter on send", isOn: $draft.autoEnter)
+                    Toggle("Auto-scroll to bottom", isOn: $draft.autoScrollToBottom)
                 }
 
                 Section {

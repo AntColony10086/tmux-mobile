@@ -9,6 +9,10 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
     var historyTail: Int
     var speechLocale: String
     var autoEnter: Bool
+    /// When true, the conversation view auto-scrolls to the bottom whenever new
+    /// lines arrive (only if the user is already at the bottom). When false,
+    /// the user must tap the "↓ N new lines" pill to follow. Default: off.
+    var autoScrollToBottom: Bool
 
     static let defaults = ConnectionConfig(
         host: "",
@@ -16,7 +20,8 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         username: "",
         historyTail: 2000,
         speechLocale: "en-US",
-        autoEnter: true
+        autoEnter: true,
+        autoScrollToBottom: false
     )
 
     /// Validates the user-entered config to determine whether a connection attempt can even be made.
@@ -40,5 +45,30 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         if let data = try? JSONEncoder().encode(self) {
             UserDefaults.standard.set(data, forKey: "connection.config")
         }
+    }
+
+    // Custom decoder so adding new fields doesn't wipe a user's saved config.
+    // Missing keys fall back to the default value for that field.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = ConnectionConfig.defaults
+        host = (try? c.decode(String.self, forKey: .host)) ?? d.host
+        port = (try? c.decode(Int.self, forKey: .port)) ?? d.port
+        username = (try? c.decode(String.self, forKey: .username)) ?? d.username
+        historyTail = (try? c.decode(Int.self, forKey: .historyTail)) ?? d.historyTail
+        speechLocale = (try? c.decode(String.self, forKey: .speechLocale)) ?? d.speechLocale
+        autoEnter = (try? c.decode(Bool.self, forKey: .autoEnter)) ?? d.autoEnter
+        autoScrollToBottom = (try? c.decode(Bool.self, forKey: .autoScrollToBottom)) ?? d.autoScrollToBottom
+    }
+
+    init(host: String, port: Int, username: String, historyTail: Int,
+         speechLocale: String, autoEnter: Bool, autoScrollToBottom: Bool) {
+        self.host = host
+        self.port = port
+        self.username = username
+        self.historyTail = historyTail
+        self.speechLocale = speechLocale
+        self.autoEnter = autoEnter
+        self.autoScrollToBottom = autoScrollToBottom
     }
 }

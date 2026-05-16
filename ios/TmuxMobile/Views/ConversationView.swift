@@ -106,8 +106,7 @@ struct ConversationView: View {
                 let delta = history.total - lastSeenTotal
                 lastSeenTotal = history.total
                 guard delta > 0 else { return }
-                if isAtBottom {
-                    // Auto-follow: scroll to bottom on the next runloop tick.
+                if isAtBottom && appState.config.autoScrollToBottom {
                     withAnimation(.easeOut(duration: 0.15)) {
                         proxy.scrollTo(scrollBottomID, anchor: .bottom)
                     }
