@@ -25,6 +25,13 @@ struct ArcSwitcherOverlay: View {
     @State private var fingerLocation: CGPoint = .zero
     @State private var model: ArcSwitcherModel? = nil
     @State private var lastFocusedIndex: Int? = nil
+    @State private var scrollState: ScrollEdgeState = .insideArc
+
+    private enum ScrollEdgeState {
+        case insideArc
+        case aboveArc
+        case belowArc
+    }
 
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
@@ -51,16 +58,14 @@ struct ArcSwitcherOverlay: View {
         // edge strip to catch the gesture start. Layered separately to avoid
         // covering the terminal when idle.
         .overlay(alignment: .trailing) {
-            if anchor == nil {
-                Color.clear
-                    .frame(width: Self.edgeWidth)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                            .onChanged { value in handleChange(value, screenSize: .zero) }
-                            .onEnded { value in handleEnd(value) }
-                    )
-            }
+            Color.clear
+                .frame(width: Self.edgeWidth)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                        .onChanged { value in handleChange(value, screenSize: .zero) }
+                        .onEnded { value in handleEnd(value) }
+                )
         }
     }
 
@@ -105,15 +110,27 @@ struct ArcSwitcherOverlay: View {
             let current = appState.expandedSessionId ?? sessions.first?.id ?? 0
             model = ArcSwitcherModel(sessions: sessions, currentId: current)
             haptic.prepare()
+            scrollState = .insideArc
         }
         fingerLocation = value.location
-        // Possibly scroll the visible window.
+        // Scroll the visible window once per threshold crossing — not on
+        // every frame the finger is past the edge.
         if let anchor, var m = model {
             let angle = currentAngleDegrees(anchor: anchor, finger: fingerLocation)
-            if angle < -ArcSwitcherModel.halfSpanDegrees - Self.scrollThresholdDegrees {
-                m.scroll(by: -1); model = m
-            } else if angle > ArcSwitcherModel.halfSpanDegrees + Self.scrollThresholdDegrees {
-                m.scroll(by: 1); model = m
+            let halfSpan = ArcSwitcherModel.halfSpanDegrees
+            let threshold = Self.scrollThresholdDegrees
+            let newState: ScrollEdgeState
+            if angle < -halfSpan - threshold { newState = .aboveArc }
+            else if angle > halfSpan + threshold { newState = .belowArc }
+            else { newState = .insideArc }
+
+            if newState != scrollState {
+                switch newState {
+                case .aboveArc: m.scroll(by: -1); model = m
+                case .belowArc: m.scroll(by: 1); model = m
+                case .insideArc: break
+                }
+                scrollState = newState
             }
         }
         // Haptic on focus change.
@@ -131,6 +148,7 @@ struct ArcSwitcherOverlay: View {
             anchor = nil
             model = nil
             lastFocusedIndex = nil
+            scrollState = .insideArc
         }
         guard let anchor, let model else { return }
         let endAngle = currentAngleDegrees(anchor: anchor, finger: value.location)
