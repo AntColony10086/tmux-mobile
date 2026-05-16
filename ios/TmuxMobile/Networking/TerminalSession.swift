@@ -155,20 +155,19 @@ final class TerminalSession {
         write(ArraySlice([0x1B, 0x5B, 0x35, 0x3B, 0x32, 0x7E]))
     }
 
-    /// Scroll one line up in copy-mode-vi (default `k` binding =
-    /// `cursor-up`, which scrolls when the caret is at the top of the
-    /// visible area). Only meaningful after `sendEnterScrollback()` has
-    /// put the pane in copy-mode — otherwise the byte goes to the shell
-    /// as a literal `k`.
+    /// Scroll the viewport one line up in copy-mode-vi (default Ctrl-Y =
+    /// vim-style `scroll-up`). Use this instead of `k` (cursor-up) so the
+    /// view actually moves regardless of where the caret happens to be.
+    /// Only safe to call after entering copy-mode.
     func sendScrollLineUp() {
-        write(ArraySlice([0x6B])) // 'k'
+        write(ArraySlice([0x19])) // Ctrl-Y
     }
 
-    /// Scroll one line down in copy-mode-vi (default `j` = `cursor-down`).
-    /// Same caveat as `sendScrollLineUp` — only safe to call while
-    /// already in copy-mode.
+    /// Scroll the viewport one line down in copy-mode-vi (default Ctrl-E =
+    /// vim-style `scroll-down`). `j` would only move the caret, not the
+    /// view, so down-scrolling appeared not to work.
     func sendScrollLineDown() {
-        write(ArraySlice([0x6A])) // 'j'
+        write(ArraySlice([0x05])) // Ctrl-E
     }
 
     /// Push a window-size change to the remote PTY (SSH WINDOW_CHANGE message).

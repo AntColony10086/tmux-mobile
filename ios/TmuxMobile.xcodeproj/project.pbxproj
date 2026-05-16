@@ -32,6 +32,7 @@
 		C6D773D9ADA2F08710A40A03 /* TmuxMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17C7275396DE61D1774AF1C3 /* TmuxMobileApp.swift */; };
 		D944E7B5FCAE326578E3E6D1 /* TerminalSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D76A015631470F92623FAA09 /* TerminalSession.swift */; };
 		DAE740A7CDAF5B753277182F /* TerminalHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB09D35277D91EB41F31F826 /* TerminalHostView.swift */; };
+		E305D0DCD7BCCD2ECC65496A /* ScrollbackWheelOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42FF7F919E3A76664DDAA066 /* ScrollbackWheelOverlay.swift */; };
 		ECEF2EB554DE34A72A4AEFCD /* TerminalScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C646B9956BE829295CC42E40 /* TerminalScreen.swift */; };
 /* End PBXBuildFile section */
 
@@ -52,6 +53,7 @@
 		1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizer.swift; sourceTree = "<group>"; };
 		2BFB2C79609803E2B4C2FCE0 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
 		40CC4FDD472C9BEC6911F07B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		42FF7F919E3A76664DDAA066 /* ScrollbackWheelOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollbackWheelOverlay.swift; sourceTree = "<group>"; };
 		51F2481F4D039725B9FA64CB /* ConnectionConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionConfig.swift; sourceTree = "<group>"; };
 		52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSwitcherModelTests.swift; sourceTree = "<group>"; };
 		5E974272C8C1DFAFFAEBCC1D /* ListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListView.swift; sourceTree = "<group>"; };
@@ -97,6 +99,7 @@
 				CE513ABBF97DF82DB64AC4AE /* InputBar.swift */,
 				D6343CB4871812834594D79A /* InputTextView.swift */,
 				5E974272C8C1DFAFFAEBCC1D /* ListView.swift */,
+				42FF7F919E3A76664DDAA066 /* ScrollbackWheelOverlay.swift */,
 				9B20320297704FBC07195D75 /* SettingsView.swift */,
 				62AB876065F8F6D25356DB60 /* TerminalHeader.swift */,
 				EB09D35277D91EB41F31F826 /* TerminalHostView.swift */,
@@ -286,6 +289,7 @@
 				54171BED19CFAABA746F7BCD /* ListView.swift in Sources */,
 				5034C35597A04308E8DC80C7 /* SSHClient.swift in Sources */,
 				A537876916A32C786D5C2199 /* SSHTmuxClient.swift in Sources */,
+				E305D0DCD7BCCD2ECC65496A /* ScrollbackWheelOverlay.swift in Sources */,
 				53D1AEFD5ACA113A2D5E1EF8 /* Session.swift in Sources */,
 				9CB227F89B57DB1633360462 /* SettingsView.swift in Sources */,
 				4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */,
