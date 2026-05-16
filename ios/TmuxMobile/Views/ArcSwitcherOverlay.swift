@@ -1,20 +1,24 @@
 import SwiftUI
 import UIKit
 
-/// Right-edge swipe-in to summon a radial session switcher.
+/// Left-edge swipe-in to summon a radial session switcher.
 ///
 /// Gesture model:
 ///   - DragGesture(coordinateSpace: .global). If the start point is within
-///     `edgeWidth` of the right edge, the overlay enters tracking mode.
+///     `edgeWidth` of the left edge, the overlay enters tracking mode.
 ///   - During tracking, compute the angle from the start point to the current
 ///     finger position. Snap to the nearest visible session.
 ///   - If finger leaves the angular span (top/bottom), scroll the window.
 ///   - onEnded: if the finger is inside the arc, switch to focused session;
 ///     otherwise cancel.
+///
+/// The arc opens to the right of the anchor (mirrored from the original
+/// right-edge design so the gesture can coexist with the scrollback swipe
+/// on the right edge).
 struct ArcSwitcherOverlay: View {
     @Environment(AppState.self) private var appState
 
-    /// Touch must start within this many points of the right edge to engage.
+    /// Touch must start within this many points of the left edge to engage.
     static let edgeWidth: CGFloat = 24
     /// Radius of the arc in pt.
     static let radius: CGFloat = 120
@@ -39,7 +43,6 @@ struct ArcSwitcherOverlay: View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
                 if let anchor, let model {
-                    // Dim the background.
                     Color.black.opacity(0.3)
                         .ignoresSafeArea()
                     arcContent(anchor: anchor, model: model)
@@ -54,10 +57,9 @@ struct ArcSwitcherOverlay: View {
             )
             .allowsHitTesting(anchor != nil ? true : false)
         }
-        // Invisible until the gesture starts — but we still need a tappable
-        // edge strip to catch the gesture start. Layered separately to avoid
+        // Invisible left edge strip catches the gesture start without
         // covering the terminal when idle.
-        .overlay(alignment: .trailing) {
+        .overlay(alignment: .leading) {
             Color.clear
                 .frame(width: Self.edgeWidth)
                 .contentShape(Rectangle())
@@ -96,11 +98,11 @@ struct ArcSwitcherOverlay: View {
     }
 
     private func handleChange(_ value: DragGesture.Value, screenSize: CGSize) {
-        // Only engage if the gesture started near the right edge.
+        // Only engage if the gesture started near the left edge.
         if anchor == nil {
             let startsAtEdge: Bool = {
                 if screenSize.width > 0 {
-                    return value.startLocation.x >= screenSize.width - Self.edgeWidth
+                    return value.startLocation.x <= Self.edgeWidth
                 }
                 return true   // overlay strip already pre-filtered
             }()
@@ -113,8 +115,7 @@ struct ArcSwitcherOverlay: View {
             scrollState = .insideArc
         }
         fingerLocation = value.location
-        // Scroll the visible window once per threshold crossing — not on
-        // every frame the finger is past the edge.
+        // Scroll the visible window once per threshold crossing.
         if let anchor, var m = model {
             let angle = currentAngleDegrees(anchor: anchor, finger: fingerLocation)
             let halfSpan = ArcSwitcherModel.halfSpanDegrees
@@ -133,7 +134,6 @@ struct ArcSwitcherOverlay: View {
                 scrollState = newState
             }
         }
-        // Haptic on focus change.
         if let m = model, let anchor {
             let newFocused = focusedIndex(anchor: anchor, finger: fingerLocation, model: m)
             if newFocused != lastFocusedIndex {
@@ -170,10 +170,12 @@ struct ArcSwitcherOverlay: View {
         return model.indexForAngle(degrees: angle)
     }
 
-    /// Angle from anchor to finger, in degrees. 0° = horizontal-left,
-    /// negative = above, positive = below. (Matches ArcSwitcherModel's convention.)
+    /// Angle from anchor to finger, in degrees. 0° = horizontal-right
+    /// (finger directly to the right of anchor on the left edge);
+    /// negative = above, positive = below. Mirrors the original
+    /// right-edge implementation across the vertical axis.
     private func currentAngleDegrees(anchor: CGPoint, finger: CGPoint) -> Double {
-        let dx = anchor.x - finger.x     // positive = finger to the left of anchor
+        let dx = finger.x - anchor.x     // positive = finger to the right of anchor
         let dy = finger.y - anchor.y     // positive = finger below anchor
         let radians = atan2(dy, dx)
         return radians * 180 / .pi
@@ -181,8 +183,8 @@ struct ArcSwitcherOverlay: View {
 
     private func pointOnArc(anchor: CGPoint, angleDegrees: Double, radius: CGFloat) -> CGPoint {
         let rad = angleDegrees * .pi / 180
-        // Arc opens to the LEFT of anchor: dx is negative.
-        let dx = -radius * CGFloat(cos(rad))
+        // Arc opens to the RIGHT of anchor (left edge).
+        let dx = radius * CGFloat(cos(rad))
         let dy = radius * CGFloat(sin(rad))
         return CGPoint(x: anchor.x + dx, y: anchor.y + dy)
     }

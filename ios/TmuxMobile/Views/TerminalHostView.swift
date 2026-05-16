@@ -116,16 +116,23 @@ struct TerminalHostView: UIViewRepresentable {
         var onSwipeEvent: ((String) -> Void)?
         private var didStartSession = false
 
-        /// How many points of finger travel equal one tmux wheel tick.
-        /// One tick ≈ one page of scrollback (the S-PageUp + PageUp combo).
-        /// 100pt = a deliberate swipe scrolls one page; a tiny flick does
-        /// nothing. Earlier values around 25pt made tiny swipes scroll many
-        /// pages.
-        private let scrollStep: CGFloat = 100
+        /// How many points of finger travel equal one scroll line.
+        /// 20pt feels close to one row of monospaced text on iPad / iPhone.
+        private let scrollStep: CGFloat = 20
 
-        /// Cumulative vertical translation already converted to wheel events
-        /// during the current pan. Reset on .began / .ended.
+        /// Only respond to pans whose start is within this many points of
+        /// the right edge. Keeps the middle of the terminal free for
+        /// taps / selection / arc switcher (which lives on the left edge).
+        private let rightEdgeWidth: CGFloat = 80
+
+        /// Cumulative vertical translation already converted to scroll
+        /// events during the current pan. Reset on .began / .ended.
         private var emittedScroll: CGFloat = 0
+
+        /// Whether this gesture session has already sent the "enter
+        /// copy-mode" sequence (S-PageUp). Used to scroll line-by-line
+        /// with `k` / `j` thereafter instead of repeatedly half-paging.
+        private var didEnterScrollback = false
 
         func installScrollbackGesture(on view: TerminalView) {
             let pan = UIPanGestureRecognizer(target: self, action: #selector(handleScrollbackPan(_:)))
@@ -142,7 +149,7 @@ struct TerminalHostView: UIViewRepresentable {
             switch gesture.state {
             case .began:
                 emittedScroll = 0
-                NSLog("[scrollback] pan began")
+                didEnterScrollback = false
                 onSwipeEvent?("pan began")
             case .changed:
                 let y = gesture.translation(in: view).y
@@ -150,27 +157,53 @@ struct TerminalHostView: UIViewRepresentable {
                 guard abs(delta) >= scrollStep else { return }
                 let ticks = Int(delta / scrollStep)
                 if ticks > 0 {
-                    // Finger moved down → reveal older content (wheel up).
-                    for _ in 0..<ticks { session.sendWheelUp() }
-                    NSLog("[scrollback] wheel up x\(ticks) (ready=\(session.isReady))")
-                    onSwipeEvent?("↑ wheel up x\(ticks) ready=\(session.isReady)")
+                    // Finger moved down → reveal older content.
+                    var remaining = ticks
+                    if !didEnterScrollback {
+                        session.sendEnterScrollback()  // enter + half page
+                        didEnterScrollback = true
+                        remaining -= 1
+                    }
+                    for _ in 0..<max(0, remaining) {
+                        session.sendScrollLineUp()
+                    }
+                    onSwipeEvent?("↑ scroll up x\(ticks)")
                 } else if ticks < 0 {
-                    for _ in 0..<(-ticks) { session.sendWheelDown() }
-                    NSLog("[scrollback] wheel down x\(-ticks) (ready=\(session.isReady))")
-                    onSwipeEvent?("↓ wheel down x\(-ticks) ready=\(session.isReady)")
+                    // Finger moved up → newer content. Only meaningful
+                    // once we're in copy-mode; otherwise `j` would type
+                    // into the shell.
+                    if didEnterScrollback {
+                        for _ in 0..<(-ticks) {
+                            session.sendScrollLineDown()
+                        }
+                        onSwipeEvent?("↓ scroll down x\(-ticks)")
+                    } else {
+                        onSwipeEvent?("(not in copy-mode)")
+                    }
                 }
                 emittedScroll += CGFloat(ticks) * scrollStep
             case .ended, .cancelled, .failed:
-                NSLog("[scrollback] pan ended state=\(gesture.state.rawValue)")
                 emittedScroll = 0
+                didEnterScrollback = false
             default:
                 break
             }
         }
 
-        // UIGestureRecognizerDelegate: let our pan coexist with the
-        // UIScrollView's built-in pan and any selection / long-press gestures
-        // SwiftTerm installs. Without this the scroll view swallows touches.
+        // UIGestureRecognizerDelegate: only engage when the pan begins
+        // near the right edge of the terminal view. Touches in the middle
+        // pass through to the terminal (taps / selection).
+        nonisolated func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            MainActor.assumeIsolated {
+                guard let view = terminalView else { return false }
+                let loc = gestureRecognizer.location(in: view)
+                return loc.x >= view.bounds.width - rightEdgeWidth
+            }
+        }
+
+        // Let our pan coexist with SwiftTerm's selection / long-press
+        // gestures (if any). UIScrollView's built-in pan is already
+        // disabled at view setup time.
         nonisolated func gestureRecognizer(
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer

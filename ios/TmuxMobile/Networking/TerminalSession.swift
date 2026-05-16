@@ -144,38 +144,31 @@ final class TerminalSession {
         Task { try? await outbound.write(buf) }
     }
 
-    /// Scroll the active pane back one page. Uses keyboard sequences, not
-    /// SGR mouse events — tmux mouse handling depends on `set mouse on`
-    /// being effective AND on inner apps not stealing mouse, neither of
-    /// which we can guarantee here. Keyboard sequences hit tmux's key
-    /// tables directly.
-    ///
-    /// Sequence: `S-PageUp` then `PageUp`.
-    ///   - `S-PageUp` is bound in the user's root table to `copy-mode -u`
-    ///     (enter copy-mode + scroll up half page). In copy-mode-vi it is
-    ///     unbound by default, so calling it while already in copy-mode is
-    ///     a no-op.
-    ///   - `PageUp` does nothing in the root table (shell ignores) but in
-    ///     copy-mode-vi is `halfpage-up`. So calling it after `S-PageUp`
-    ///     scrolls another half page either way.
-    /// Combined effect: each call scrolls roughly one full page back,
-    /// idempotent on the copy-mode entry.
-    func sendWheelUp() {
-        // S-PageUp:  ESC [ 5 ; 2 ~  (xterm modifier 2 = shift)
+    /// Enter copy-mode and scroll up half a page. Used as the first tick
+    /// of a scrollback gesture — gets the user into copy-mode without
+    /// requiring a separate "enter copy-mode" affordance. Sends `S-PageUp`
+    /// which the user's tmux config binds in the root table to
+    /// `copy-mode -u`. If already in copy-mode-vi (default keys), `S-PageUp`
+    /// is unbound so this is a harmless no-op.
+    func sendEnterScrollback() {
+        // S-PageUp: ESC [ 5 ; 2 ~
         write(ArraySlice([0x1B, 0x5B, 0x35, 0x3B, 0x32, 0x7E]))
-        // PageUp:    ESC [ 5 ~
-        write(ArraySlice([0x1B, 0x5B, 0x35, 0x7E]))
     }
 
-    /// Scroll the active pane forward one half page. In copy-mode-vi
-    /// (default), `PageDown` = `halfpage-down`. In the root table the
-    /// shell ignores it harmlessly, so this is only effective once the
-    /// user has scrolled up first (which puts them in copy-mode). That's
-    /// the natural flow anyway — you only scroll forward after scrolling
-    /// back.
-    func sendWheelDown() {
-        // PageDown:  ESC [ 6 ~
-        write(ArraySlice([0x1B, 0x5B, 0x36, 0x7E]))
+    /// Scroll one line up in copy-mode-vi (default `k` binding =
+    /// `cursor-up`, which scrolls when the caret is at the top of the
+    /// visible area). Only meaningful after `sendEnterScrollback()` has
+    /// put the pane in copy-mode — otherwise the byte goes to the shell
+    /// as a literal `k`.
+    func sendScrollLineUp() {
+        write(ArraySlice([0x6B])) // 'k'
+    }
+
+    /// Scroll one line down in copy-mode-vi (default `j` = `cursor-down`).
+    /// Same caveat as `sendScrollLineUp` — only safe to call while
+    /// already in copy-mode.
+    func sendScrollLineDown() {
+        write(ArraySlice([0x6A])) // 'j'
     }
 
     /// Push a window-size change to the remote PTY (SSH WINDOW_CHANGE message).
