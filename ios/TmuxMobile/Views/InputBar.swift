@@ -92,6 +92,12 @@ struct InputBar: View {
             .padding(.vertical, 8)
             .background(Color(.systemBackground))
         }
+        // Extend the input bar's background past the bottom safe area
+        // (home indicator) so there's no dead-looking strip below it.
+        // Content stays above the safe area; only the colour bleeds down.
+        .background(
+            Color(.systemBackground).ignoresSafeArea(edges: .bottom)
+        )
     }
 
     @ViewBuilder

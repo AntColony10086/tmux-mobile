@@ -64,7 +64,7 @@ struct TerminalScreen: View {
         .padding(.bottom, keyboard.height)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .animation(.easeOut(duration: 0.22), value: keyboard.height)
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: .topLeading) {
             if !swipeHUD.isEmpty {
                 Text(swipeHUD)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
@@ -74,7 +74,7 @@ struct TerminalScreen: View {
                     .background(Color.black.opacity(0.75))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .padding(.top, 60)
-                    .padding(.trailing, 12)
+                    .padding(.leading, 12)
                     .transition(.opacity)
                     .allowsHitTesting(false)
             }
