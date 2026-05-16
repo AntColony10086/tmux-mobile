@@ -36,6 +36,11 @@ final class TerminalSession {
     private var closeContinuation: AsyncStream<Void>.Continuation?
     private var hasFiredOnClose = false
 
+    /// True once the SSH PTY is negotiated and ready to accept input. The
+    /// view layer can use this to avoid prematurely consuming the user's
+    /// input when the PTY hasn't been established yet.
+    var isReady: Bool { outbound != nil }
+
     init(sessionId: Int, config: ConnectionConfig, password: String) {
         self.sessionId = sessionId
         self.config = config

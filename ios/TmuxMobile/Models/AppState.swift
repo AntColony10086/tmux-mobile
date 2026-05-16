@@ -247,10 +247,11 @@ final class AppState {
 
     /// Send the composed `inputText` into the active terminal's PTY.
     /// Optionally appends a newline (per `config.autoEnter`). Clears the
-    /// field on success. No-op if there's no active terminal or the text
-    /// is empty.
+    /// field after the bytes have been dispatched. No-op (and preserves the
+    /// composition) if there's no active terminal, the terminal isn't ready
+    /// yet, or the text is empty.
     func sendInputToActiveTerminal() {
-        guard let t = activeTerminal, !inputText.isEmpty else { return }
+        guard let t = activeTerminal, t.isReady, !inputText.isEmpty else { return }
         let payload = config.autoEnter ? inputText + "\n" : inputText
         t.write(ArraySlice(Array(payload.utf8)))
         inputText = ""
