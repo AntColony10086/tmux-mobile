@@ -18,8 +18,14 @@ import UIKit
 /// any SwiftUI gesture attached to a wrapping view. Putting the recognizer
 /// on the view itself, with a delegate that allows simultaneous recognition,
 /// lets us coexist with whatever SwiftTerm has installed.
+///
+/// `isActive` reflects whether this terminal is the foreground one. When it
+/// flips, the view becomes / resigns first responder so keyboard input goes
+/// to the right warm session — the others stay alive in the ZStack with
+/// opacity 0 but should not capture key events.
 struct TerminalHostView: UIViewRepresentable {
     let session: TerminalSession
+    let isActive: Bool
 
     func makeUIView(context: Context) -> TerminalView {
         let view = TerminalView()
@@ -58,17 +64,28 @@ struct TerminalHostView: UIViewRepresentable {
             view.feed(byteArray: bytes[...])
         }
 
-        // Become first responder on the next runloop so the soft keyboard is
-        // available immediately when the user enters terminal mode.
-        DispatchQueue.main.async {
-            _ = view.becomeFirstResponder()
+        if isActive {
+            // Defer to the next runloop so view is in the hierarchy before
+            // we try to become first responder.
+            DispatchQueue.main.async {
+                _ = view.becomeFirstResponder()
+            }
         }
         return view
     }
 
     func updateUIView(_ uiView: TerminalView, context: Context) {
-        // SwiftTerm manages its UI from the underlying terminal model; nothing
-        // to do here beyond what makeUIView already wired.
+        if isActive {
+            if !uiView.isFirstResponder {
+                DispatchQueue.main.async {
+                    _ = uiView.becomeFirstResponder()
+                }
+            }
+        } else {
+            if uiView.isFirstResponder {
+                uiView.resignFirstResponder()
+            }
+        }
     }
 
     func makeCoordinator() -> Coordinator {

@@ -5,20 +5,44 @@ import SwiftUI
 /// scrollback gesture is installed inside `TerminalHostView` as a UIKit
 /// recognizer because `SwiftTerm.TerminalView` is a `UIScrollView` subclass
 /// and its built-in pan would swallow any SwiftUI-level gesture.
+///
+/// To keep "instant switch" between warm sessions, this view renders **all**
+/// currently warm `TerminalSession`s in a ZStack and only varies opacity /
+/// hit-testing for the active one. The non-active warm views stay alive in
+/// the hierarchy, continue receiving PTY bytes, and their SwiftTerm view is
+/// already up to date when the user switches to them.
+///
 /// The arc switcher overlay sits on top of everything.
 struct TerminalScreen: View {
     @Environment(AppState.self) private var appState
-    let session: TmuxSession
-    let terminal: TerminalSession
 
     var body: some View {
         VStack(spacing: 0) {
-            TerminalHeader(session: session, onBack: appState.collapseSession)
+            if let activeId = appState.activeTerminalId,
+               let activeSession = appState.sessions.first(where: { $0.id == activeId }) {
+                TerminalHeader(session: activeSession, onBack: appState.collapseSession)
+            } else {
+                // Brief flash protection: if the active id was just cleared
+                // (e.g. a kill or eviction) we still want a uniform header
+                // so the layout doesn't jump while the parent transitions.
+                Color.black.frame(height: 1)
+            }
             Divider()
-            TerminalHostView(session: terminal)
-                .id(terminal.sessionId)
-                .background(Color.black)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack {
+                ForEach(appState.warmOrder, id: \.self) { id in
+                    if let terminal = appState.warmTerminals[id] {
+                        TerminalHostView(
+                            session: terminal,
+                            isActive: id == appState.activeTerminalId
+                        )
+                        .id(id)
+                        .opacity(id == appState.activeTerminalId ? 1 : 0)
+                        .allowsHitTesting(id == appState.activeTerminalId)
+                    }
+                }
+            }
+            .background(Color.black)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             InputBar()
         }
         .overlay(alignment: .topLeading) {

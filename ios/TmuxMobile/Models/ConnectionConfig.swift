@@ -13,6 +13,12 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
     /// lines arrive (only if the user is already at the bottom). When false,
     /// the user must tap the "↓ N new lines" pill to follow. Default: off.
     var autoScrollToBottom: Bool
+    /// How many tmux sessions to keep "warm" (SSH PTY attached but not in the
+    /// foreground) so switching among them is instant. Includes the currently
+    /// active one. Clamped to 1...10 at the UI; values outside are treated as
+    /// 3 (the default). Tearing down warm sessions happens on app background
+    /// and on LRU eviction when this limit is exceeded.
+    var maxWarmSessions: Int
 
     static let defaults = ConnectionConfig(
         host: "",
@@ -21,7 +27,8 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         historyTail: 2000,
         speechLocale: "en-US",
         autoEnter: true,
-        autoScrollToBottom: false
+        autoScrollToBottom: false,
+        maxWarmSessions: 3
     )
 
     /// Validates the user-entered config to determine whether a connection attempt can even be made.
@@ -59,10 +66,12 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         speechLocale = (try? c.decode(String.self, forKey: .speechLocale)) ?? d.speechLocale
         autoEnter = (try? c.decode(Bool.self, forKey: .autoEnter)) ?? d.autoEnter
         autoScrollToBottom = (try? c.decode(Bool.self, forKey: .autoScrollToBottom)) ?? d.autoScrollToBottom
+        maxWarmSessions = (try? c.decode(Int.self, forKey: .maxWarmSessions)) ?? d.maxWarmSessions
     }
 
     init(host: String, port: Int, username: String, historyTail: Int,
-         speechLocale: String, autoEnter: Bool, autoScrollToBottom: Bool) {
+         speechLocale: String, autoEnter: Bool, autoScrollToBottom: Bool,
+         maxWarmSessions: Int) {
         self.host = host
         self.port = port
         self.username = username
@@ -70,5 +79,6 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         self.speechLocale = speechLocale
         self.autoEnter = autoEnter
         self.autoScrollToBottom = autoScrollToBottom
+        self.maxWarmSessions = maxWarmSessions
     }
 }

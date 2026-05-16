@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// Main view. Two modes that animate between each other:
+/// Main view. Two modes layered in a ZStack:
 ///
-///   - Collapsed (`appState.expandedSessionId == nil`): a scrolling list of
-///     session rows, with create / rename / kill affordances.
-///   - Expanded (`appState.expandedSessionId == id`): the chosen row is
-///     replaced by `TerminalScreen`, which hosts the live `TerminalHostView`
-///     plus a `TerminalHeader` with the `←` back affordance.
+///   - The TerminalScreen is ALWAYS rendered (with opacity 0 when nothing is
+///     active). This keeps every warm `TerminalHostView` alive across
+///     collapse/re-expand, so re-entering a previously-attached session is
+///     instant.
+///   - When `activeTerminalId == nil` the collapsed session list is shown on
+///     top, with `+` and `gearshape` in the header.
 struct ListView: View {
     @Environment(AppState.self) private var appState
 
@@ -21,13 +22,28 @@ struct ListView: View {
     @State private var crudErrorTask: Task<Void, Never>?
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            if let crudError {
-                errorBanner(crudError)
+        ZStack {
+            // Always present: warm pool's terminals live here. Opacity 0 when
+            // no session is active so the list sits on top cleanly.
+            TerminalScreen()
+                .opacity(appState.activeTerminalId == nil ? 0 : 1)
+                .allowsHitTesting(appState.activeTerminalId != nil)
+
+            // Collapsed list overlay when no session is in the foreground.
+            if appState.activeTerminalId == nil {
+                VStack(spacing: 0) {
+                    header
+                    if let crudError {
+                        errorBanner(crudError)
+                    }
+                    collapsedContent
+                }
+                .background(Color(.systemBackground))
+                .transition(.opacity)
             }
-            content
         }
+        .animation(.spring(response: 0.45, dampingFraction: 0.85),
+                   value: appState.activeTerminalId)
         .sheet(isPresented: $showCreateSheet) {
             NameInputSheet(
                 title: "New session",
@@ -70,105 +86,92 @@ struct ListView: View {
         }
     }
 
-    // MARK: - Mode switch
-
-    @ViewBuilder
-    private var content: some View {
-        ZStack {
-            if let expandedId = appState.expandedSessionId,
-               let expanded = appState.sessions.first(where: { $0.id == expandedId }) {
-                expandedLayout(for: expanded)
-            } else {
-                collapsedLayout
-            }
-        }
-        .animation(.spring(response: 0.45, dampingFraction: 0.85),
-                   value: appState.expandedSessionId)
-    }
-
     // MARK: - Collapsed list
 
     @ViewBuilder
-    private var collapsedLayout: some View {
+    private var collapsedContent: some View {
         if appState.sessions.isEmpty {
             emptyState
         } else {
-            List {
-                ForEach(appState.sessions) { session in
-                    SessionRow(session: session, isExpanded: false)
-                        .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            appState.expandSession(session.id)
-                        }
-                        .contextMenu {
-                            Button {
-                                renameTarget = session
-                            } label: {
-                                Label("Rename", systemImage: "pencil")
-                            }
-                            Button(role: .destructive) {
-                                killTarget = session
-                            } label: {
-                                Label("Kill session", systemImage: "trash")
-                            }
-                        }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                killTarget = session
-                            } label: {
-                                Label("Kill", systemImage: "trash")
-                            }
-                            Button {
-                                renameTarget = session
-                            } label: {
-                                Label("Rename", systemImage: "pencil")
-                            }
-                            .tint(.blue)
-                        }
-                }
-            }
-            .listStyle(.plain)
-            .refreshable {
-                await appState.refreshList()
-            }
-            .transition(.opacity)
+            sessionList
         }
     }
 
-    // MARK: - Expanded conversation
-
-    @ViewBuilder
-    private func expandedLayout(for session: TmuxSession) -> some View {
-        if let terminal = appState.activeTerminal, terminal.sessionId == session.id {
-            TerminalScreen(session: session, terminal: terminal)
-                .transition(.opacity)
-        } else {
-            // Brief gap between expandSession() and AppState wiring up the
-            // TerminalSession. Show black so there's no flash.
-            Color.black.transition(.opacity)
+    private var sessionList: some View {
+        List {
+            ForEach(appState.sessions) { session in
+                SessionRow(session: session, isWarm: appState.isWarm(session.id))
+                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        appState.expandSession(session.id)
+                    }
+                    .contextMenu {
+                        Button {
+                            renameTarget = session
+                        } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                        if appState.isWarm(session.id) {
+                            Button {
+                                appState.closeWarm(session.id)
+                            } label: {
+                                Label("Close (warm)", systemImage: "powersleep")
+                            }
+                        }
+                        Button(role: .destructive) {
+                            killTarget = session
+                        } label: {
+                            Label("Kill session", systemImage: "trash")
+                        }
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            killTarget = session
+                        } label: {
+                            Label("Kill", systemImage: "trash")
+                        }
+                        Button {
+                            renameTarget = session
+                        } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                        .tint(.blue)
+                    }
+                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                        if appState.isWarm(session.id) {
+                            Button {
+                                appState.closeWarm(session.id)
+                            } label: {
+                                Label("Close warm", systemImage: "powersleep")
+                            }
+                            .tint(.orange)
+                        }
+                    }
+            }
         }
+        .listStyle(.plain)
+        .refreshable {
+            await appState.refreshList()
+        }
+        .transition(.opacity)
     }
 
     // MARK: - Header
 
     private var header: some View {
         HStack(spacing: 12) {
-            Text(headerTitle)
+            Text("Sessions")
                 .font(.largeTitle.bold())
             Spacer()
-            // Hide the "+" while a conversation is expanded — list-level CRUD
-            // doesn't make sense when the list is hidden.
-            if appState.expandedSessionId == nil {
-                Button {
-                    showCreateSheet = true
-                } label: {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.title2)
-                }
-                .accessibilityLabel("New session")
-                .disabled(!appState.connection.isOnline)
+            Button {
+                showCreateSheet = true
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .font(.title2)
             }
+            .accessibilityLabel("New session")
+            .disabled(!appState.connection.isOnline)
             Button {
                 appState.showSettings = true
             } label: {
@@ -180,13 +183,6 @@ struct ListView: View {
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 4)
-    }
-
-    private var headerTitle: String {
-        if appState.expandedSessionId == nil {
-            return "Sessions"
-        }
-        return ""
     }
 
     private func errorBanner(_ msg: String) -> some View {
@@ -253,10 +249,9 @@ struct ListView: View {
 
 private struct SessionRow: View {
     let session: TmuxSession
-    /// Reserved for future use (re-introduce a pinned-header style).
-    /// Currently no visual difference between expanded and collapsed rows
-    /// since the expanded row was replaced by TerminalHeader.
-    let isExpanded: Bool
+    /// True iff this session has a warm SSH PTY attached (i.e. switching to
+    /// it would be instant).
+    let isWarm: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -274,8 +269,14 @@ private struct SessionRow: View {
                 .padding(.vertical, 2)
                 .background(Color.secondary.opacity(0.15))
                 .clipShape(Capsule())
+            if isWarm {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 8, height: 8)
+                    .accessibilityLabel("Warm — instant switch available")
+            }
             Spacer()
-            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+            Image(systemName: "chevron.right")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }

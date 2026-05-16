@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 
 /// Current top-level UI state. The terminal view itself isn't a separate
-/// screen — it expands inline from a list row when `expandedSessionId` is set.
+/// screen — it expands inline from a list row when `activeTerminalId` is set.
 enum AppScreen: Equatable {
     case list
     case settings
@@ -30,8 +30,8 @@ enum ConnectionState: Equatable {
 /// The central observable application state, shared via the SwiftUI environment.
 ///
 /// Owns the SSH polling client lifecycle (used to fetch the session list), the
-/// reconnect backoff, and the currently-attached terminal session. The PTY
-/// terminal runs on a separate SSH connection — see TerminalSession.
+/// reconnect backoff, and the warm pool of TerminalSessions. The polling SSH
+/// connection and each TerminalSession's PTY are independent connections.
 @MainActor
 @Observable
 final class AppState {
@@ -40,10 +40,32 @@ final class AppState {
     // MARK: - UI state
 
     var screen: AppScreen = .list
-    /// Which session row (if any) is currently expanded into a live terminal.
-    var expandedSessionId: Int? = nil
-    /// The live PTY for the currently-expanded session. nil when collapsed.
-    var activeTerminal: TerminalSession? = nil
+
+    /// The session whose terminal is currently in the foreground, or nil to
+    /// show the list. Switching this between two ids that are both warm is
+    /// instant — the underlying SwiftTerm views stay alive in a ZStack.
+    var activeTerminalId: Int? = nil
+
+    /// All warm terminal sessions, keyed by sessionId. Each holds a live SSH
+    /// PTY attached to its tmux session. Up to `config.maxWarmSessions` of
+    /// these can be live; older non-active ones are evicted (closed) when
+    /// the limit is exceeded.
+    var warmTerminals: [Int: TerminalSession] = [:]
+
+    /// LRU order, oldest first. Used both for eviction and as the stable
+    /// iteration order when rendering the warm pool's SwiftTerm views in a
+    /// ZStack.
+    private(set) var warmOrder: [Int] = []
+
+    /// Backward-compat alias for code that still reads `expandedSessionId`.
+    var expandedSessionId: Int? { activeTerminalId }
+
+    /// The currently-displayed warm terminal, if any.
+    var activeTerminal: TerminalSession? {
+        guard let id = activeTerminalId else { return nil }
+        return warmTerminals[id]
+    }
+
     /// Composition state for the input bar. Bound to its text field.
     var inputText: String = ""
     /// True iff the settings sheet is currently shown.
@@ -52,7 +74,11 @@ final class AppState {
     // MARK: - Connection / config
 
     var config: ConnectionConfig {
-        didSet { config.save() }
+        didSet {
+            config.save()
+            // If the user lowered the limit, evict now.
+            evictIfNeeded()
+        }
     }
     /// Live connection state for the polling client.
     var connection: ConnectionState = .disconnected
@@ -129,13 +155,11 @@ final class AppState {
         }
     }
 
-    /// Disconnect and stop all polling. Also tears down any active terminal.
+    /// Disconnect everything: polling client + all warm terminals.
     func disconnect() async {
         reconnectTask?.cancel()
         reconnectTask = nil
-        if activeTerminal != nil {
-            collapseSession()
-        }
+        tearDownAllWarm()
         await client.disconnect()
         connection = .disconnected
     }
@@ -213,15 +237,13 @@ final class AppState {
         }
     }
 
-    /// Kill a tmux session. Triggers an immediate state refresh on success.
+    /// Kill a tmux session. Drops the warm-pool entry if one exists for it.
     /// Returns nil on success, or an error message on failure.
     @discardableResult
     func killSession(id: Int) async -> String? {
         do {
             try await client.killSession(id: id)
-            if expandedSessionId == id {
-                collapseSession()
-            }
+            closeWarm(id)
             await pollListOnce()
             return nil
         } catch {
@@ -277,12 +299,10 @@ final class AppState {
     }
 
     private func didEnterBackground() async {
-        // Tear down the live PTY so we're not holding an open SSH channel
-        // in the background. Re-entering the session reattaches with a
-        // fresh repaint.
-        if activeTerminal != nil {
-            collapseSession()
-        }
+        // Tear down all warm sessions so we're not holding open SSH channels
+        // while suspended. Re-entering a session reattaches with a fresh
+        // repaint. The user returns to the list view.
+        tearDownAllWarm()
     }
 
     private func willEnterForeground() async {
@@ -293,16 +313,18 @@ final class AppState {
         }
     }
 
-    // MARK: - Terminal lifecycle
+    // MARK: - Terminal lifecycle (warm pool)
 
-    /// Expand a row into a live terminal. Creates a TerminalSession; the view
-    /// layer calls `session.start(cols:rows:)` once it has measured the
-    /// terminal's pixel size.
+    /// Bring a session into the foreground. If it's already warm, switches
+    /// instantly (no SSH reconnect). Otherwise creates a new TerminalSession,
+    /// adds it to the pool, and evicts the oldest non-active entry if we're
+    /// over `config.maxWarmSessions`.
     func expandSession(_ sessionId: Int) {
-        if expandedSessionId == sessionId { return }
-        // Replace any previous expansion.
-        if activeTerminal != nil {
-            collapseSession()
+        if activeTerminalId == sessionId { return }
+        if warmTerminals[sessionId] != nil {
+            activeTerminalId = sessionId
+            touchLRU(sessionId)
+            return
         }
         let session = TerminalSession(
             sessionId: sessionId,
@@ -311,29 +333,66 @@ final class AppState {
         )
         session.onClose = { [weak self] _ in
             guard let self else { return }
-            // If this is still the current terminal, collapse the row.
-            if self.expandedSessionId == sessionId {
-                self.activeTerminal = nil
-                self.expandedSessionId = nil
+            self.warmTerminals.removeValue(forKey: sessionId)
+            self.warmOrder.removeAll { $0 == sessionId }
+            if self.activeTerminalId == sessionId {
+                self.activeTerminalId = nil
             }
         }
-        activeTerminal = session
-        expandedSessionId = sessionId
+        warmTerminals[sessionId] = session
+        warmOrder.append(sessionId)
+        activeTerminalId = sessionId
+        evictIfNeeded()
     }
 
-    /// Tear down the active terminal and collapse back to the list.
+    /// Hide the terminal foreground (return to list). The active session
+    /// stays warm in the pool — re-entering is instant.
     func collapseSession() {
-        activeTerminal?.close()
-        activeTerminal = nil
-        expandedSessionId = nil
+        activeTerminalId = nil
     }
 
-    /// Switch the live terminal to another session. Closes the current PTY
-    /// and opens a new one for `newId`. The view layer relies on
-    /// `expandedSessionId` being part of `TerminalHostView`'s SwiftUI identity
-    /// so the underlying UIView is rebuilt for the new session.
+    /// Tear down a specific warm session. Closes the SSH PTY but does NOT
+    /// kill the tmux session on the Mac — you can still re-attach later by
+    /// tapping the row again.
+    func closeWarm(_ sessionId: Int) {
+        guard let t = warmTerminals[sessionId] else { return }
+        t.close()
+        warmTerminals.removeValue(forKey: sessionId)
+        warmOrder.removeAll { $0 == sessionId }
+        if activeTerminalId == sessionId {
+            activeTerminalId = nil
+        }
+    }
+
+    /// Switch the foreground to another session — instant if it's already
+    /// warm, otherwise reattach.
     func switchTo(_ newId: Int) {
-        guard newId != expandedSessionId else { return }
-        expandSession(newId)   // expandSession already collapses any prior terminal
+        expandSession(newId)
+    }
+
+    /// Returns true iff a session has a live warm PTY attached.
+    func isWarm(_ sessionId: Int) -> Bool {
+        warmTerminals[sessionId] != nil
+    }
+
+    private func touchLRU(_ id: Int) {
+        warmOrder.removeAll { $0 == id }
+        warmOrder.append(id)
+    }
+
+    private func evictIfNeeded() {
+        let limit = max(1, config.maxWarmSessions)
+        while warmTerminals.count > limit {
+            // Drop the oldest entry that isn't currently in the foreground.
+            guard let oldest = warmOrder.first(where: { $0 != activeTerminalId }) else { break }
+            closeWarm(oldest)
+        }
+    }
+
+    private func tearDownAllWarm() {
+        for (_, t) in warmTerminals { t.close() }
+        warmTerminals.removeAll()
+        warmOrder.removeAll()
+        activeTerminalId = nil
     }
 }

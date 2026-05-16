@@ -61,6 +61,21 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Stepper(value: $draft.maxWarmSessions, in: 1...10) {
+                        HStack {
+                            Text("Max background sessions")
+                            Spacer()
+                            Text("\(draft.maxWarmSessions)")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("Background")
+                } footer: {
+                    Text("How many tmux sessions to keep warm in the background for instant switching. Includes the currently visible one. Oldest non-active warm sessions are dropped when the limit is exceeded.")
+                }
+
+                Section {
                     Button(action: runTest) {
                         HStack {
                             if testing {
