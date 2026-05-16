@@ -23,6 +23,12 @@ struct TerminalScreen: View {
     @State private var swipeHUD: String = ""
     @State private var swipeHUDClearTask: Task<Void, Never>?
 
+    /// Manually track the keyboard so we can position InputBar above it
+    /// without relying on SwiftUI's default keyboard-avoidance — which
+    /// glitches when the inputAccessoryView changes between first
+    /// responders.
+    @StateObject private var keyboard = KeyboardObserver()
+
     var body: some View {
         VStack(spacing: 0) {
             if let activeId = appState.activeTerminalId,
@@ -55,6 +61,9 @@ struct TerminalScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             InputBar()
         }
+        .padding(.bottom, keyboard.height)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .animation(.easeOut(duration: 0.22), value: keyboard.height)
         .overlay(alignment: .topTrailing) {
             if !swipeHUD.isEmpty {
                 Text(swipeHUD)

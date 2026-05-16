@@ -58,9 +58,12 @@ struct TerminalHostView: UIViewRepresentable {
         view.font = UIFont(name: "Menlo-Regular", size: 13)
             ?? UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
 
-        let bar = TerminalAccessoryBar()
-        bar.terminalView = view
-        view.inputAccessoryView = bar
+        // No inputAccessoryView — the special keys (Esc/Tab/arrows/⌃C…)
+        // live in InputBar so they're available whether the user is typing
+        // into the text field or directly into the terminal. Giving
+        // TerminalView its own accessory caused the keyboard frame to
+        // differ from the TextField's, which made SwiftUI's keyboard-
+        // avoidance jitter on first-responder swaps.
 
         context.coordinator.session = session
         context.coordinator.terminalView = view

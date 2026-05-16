@@ -1,11 +1,58 @@
 import SwiftUI
 import UIKit
+import Combine
+
+/// Publishes the soft keyboard's height (0 when hidden). Used by the
+/// terminal screen to manually position the input bar above the keyboard
+/// instead of relying on SwiftUI's default keyboard avoidance, which has
+/// trouble when the inputAccessoryView changes between first responders.
+final class KeyboardObserver: ObservableObject {
+    @Published var height: CGFloat = 0
+    private var cancellables = Set<AnyCancellable>()
+
+    init() {
+        let willShow = NotificationCenter.default
+            .publisher(for: UIResponder.keyboardWillShowNotification)
+            .compactMap { note -> CGFloat? in
+                guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+                else { return nil }
+                return frame.height
+            }
+        let willChange = NotificationCenter.default
+            .publisher(for: UIResponder.keyboardWillChangeFrameNotification)
+            .compactMap { note -> CGFloat? in
+                guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+                else { return nil }
+                // Hidden keyboard reports its frame at or below the screen
+                // bottom; treat that as 0.
+                let screenHeight = UIScreen.main.bounds.height
+                if frame.origin.y >= screenHeight - 1 { return 0 }
+                return frame.height
+            }
+        let willHide = NotificationCenter.default
+            .publisher(for: UIResponder.keyboardWillHideNotification)
+            .map { _ in CGFloat(0) }
+
+        willShow.merge(with: willChange, willHide)
+            .receive(on: RunLoop.main)
+            .removeDuplicates()
+            .assign(to: \.height, on: self)
+            .store(in: &cancellables)
+    }
+}
 
 /// Persistent docked input bar for the live terminal.
 ///
+/// Two rows:
+///   - Special keys (Esc / Tab / arrows / ⌃C / ⌃D / ⌃Z) — always send raw
+///     bytes to the active PTY, regardless of which field is focused. Lets
+///     the user send tmux control sequences whether they're typing into
+///     this text field or directly into the terminal.
+///   - Text field + mic + send.
+///
 /// Composition state lives on `AppState.inputText` so it survives view rebuilds.
 ///
-/// Send semantics: writes the text (with `\n` if `config.autoEnter`) into the
+/// Send semantics: writes the text (with `\r` if `config.autoEnter`) into the
 /// active PTY, then clears the field. Voice (hold-to-talk) APPENDS the
 /// transcript to the field — never auto-sends.
 struct InputBar: View {
@@ -24,6 +71,8 @@ struct InputBar: View {
                 voiceStrip
             }
             Divider()
+            specialKeysRow
+            Divider()
             HStack(spacing: 8) {
                 TextField("Type a command…",
                           text: $bindableAppState.inputText,
@@ -40,22 +89,6 @@ struct InputBar: View {
                     )
                     .disabled(appState.activeTerminal == nil)
                     .onSubmit { send() }
-                    // Force the current first responder (typically the
-                    // SwiftTerm view, which has its own 48pt
-                    // inputAccessoryView) to resign before this TextField
-                    // takes focus. Without this, the SwiftUI keyboard-
-                    // avoidance recalculates mid-swap and the input bar
-                    // briefly disappears off-screen.
-                    .simultaneousGesture(
-                        TapGesture().onEnded {
-                            if !fieldFocused {
-                                UIApplication.shared.sendAction(
-                                    #selector(UIResponder.resignFirstResponder),
-                                    to: nil, from: nil, for: nil
-                                )
-                            }
-                        }
-                    )
 
                 MicButton(
                     enabled: appState.activeTerminal != nil,
@@ -83,6 +116,47 @@ struct InputBar: View {
             .padding(.vertical, 8)
             .background(Color(.systemBackground))
         }
+    }
+
+    private var specialKeysRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                specialKey("Esc", bytes: [0x1B])
+                specialKey("Tab", bytes: [0x09])
+                specialKey("←", bytes: [0x1B, 0x5B, 0x44])
+                specialKey("↓", bytes: [0x1B, 0x5B, 0x42])
+                specialKey("↑", bytes: [0x1B, 0x5B, 0x41])
+                specialKey("→", bytes: [0x1B, 0x5B, 0x43])
+                specialKey("⌃C", bytes: [0x03])
+                specialKey("⌃D", bytes: [0x04])
+                specialKey("⌃Z", bytes: [0x1A])
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+        }
+        .background(Color(.systemBackground))
+    }
+
+    private func specialKey(_ title: String, bytes: [UInt8]) -> some View {
+        Button {
+            sendBytes(bytes)
+        } label: {
+            Text(title)
+                .font(.system(size: 14, weight: .medium, design: .monospaced))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color(.tertiarySystemFill))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .disabled(appState.activeTerminal == nil)
+        .accessibilityLabel("Send \(title)")
+    }
+
+    private func sendBytes(_ bytes: [UInt8]) {
+        guard let t = appState.activeTerminal, t.isReady else { return }
+        t.write(ArraySlice(bytes))
     }
 
     private var voiceStrip: some View {
