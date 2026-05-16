@@ -1,5 +1,21 @@
 import Foundation
 
+/// A user-configurable button shown in InputBar's top key row. The label is
+/// the text shown on the button; the bytes are what's written into the
+/// active PTY when tapped. Stored in `ConnectionConfig` so it persists with
+/// the rest of the user's settings.
+struct CustomKey: Codable, Equatable, Identifiable, Hashable, Sendable {
+    var id: UUID
+    var label: String
+    var bytes: [UInt8]
+
+    init(id: UUID = UUID(), label: String, bytes: [UInt8]) {
+        self.id = id
+        self.label = label
+        self.bytes = bytes
+    }
+}
+
 /// User-configurable connection + behaviour settings.
 struct ConnectionConfig: Codable, Equatable, Sendable {
     var host: String
@@ -15,10 +31,34 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
     var autoScrollToBottom: Bool
     /// How many tmux sessions to keep "warm" (SSH PTY attached but not in the
     /// foreground) so switching among them is instant. Includes the currently
-    /// active one. Clamped to 1...10 at the UI; values outside are treated as
-    /// 3 (the default). Tearing down warm sessions happens on app background
-    /// and on LRU eviction when this limit is exceeded.
+    /// active one.
     var maxWarmSessions: Int
+    /// Buttons shown in InputBar's top scrollable row. Each one sends its
+    /// `bytes` into the active PTY when tapped. Fully user-editable via the
+    /// settings sheet — add / delete / reorder; "Reset to Defaults" restores
+    /// the standard set.
+    var inputBarKeys: [CustomKey]
+
+    /// The standard set of keys shown by default. Covers Esc/Tab, arrows,
+    /// common Ctrl-letter combos (⌃A/E/L/R/U/W/Z), and process-control
+    /// signals (⌃C/⌃D).
+    static let defaultInputBarKeys: [CustomKey] = [
+        CustomKey(label: "Esc", bytes: [0x1B]),
+        CustomKey(label: "Tab", bytes: [0x09]),
+        CustomKey(label: "←", bytes: [0x1B, 0x5B, 0x44]),
+        CustomKey(label: "↓", bytes: [0x1B, 0x5B, 0x42]),
+        CustomKey(label: "↑", bytes: [0x1B, 0x5B, 0x41]),
+        CustomKey(label: "→", bytes: [0x1B, 0x5B, 0x43]),
+        CustomKey(label: "⌃A", bytes: [0x01]),
+        CustomKey(label: "⌃C", bytes: [0x03]),
+        CustomKey(label: "⌃D", bytes: [0x04]),
+        CustomKey(label: "⌃E", bytes: [0x05]),
+        CustomKey(label: "⌃L", bytes: [0x0C]),
+        CustomKey(label: "⌃R", bytes: [0x12]),
+        CustomKey(label: "⌃U", bytes: [0x15]),
+        CustomKey(label: "⌃W", bytes: [0x17]),
+        CustomKey(label: "⌃Z", bytes: [0x1A]),
+    ]
 
     static let defaults = ConnectionConfig(
         host: "",
@@ -28,7 +68,8 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         speechLocale: "en-US",
         autoEnter: true,
         autoScrollToBottom: false,
-        maxWarmSessions: 3
+        maxWarmSessions: 3,
+        inputBarKeys: defaultInputBarKeys
     )
 
     /// Validates the user-entered config to determine whether a connection attempt can even be made.
@@ -67,11 +108,12 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         autoEnter = (try? c.decode(Bool.self, forKey: .autoEnter)) ?? d.autoEnter
         autoScrollToBottom = (try? c.decode(Bool.self, forKey: .autoScrollToBottom)) ?? d.autoScrollToBottom
         maxWarmSessions = (try? c.decode(Int.self, forKey: .maxWarmSessions)) ?? d.maxWarmSessions
+        inputBarKeys = (try? c.decode([CustomKey].self, forKey: .inputBarKeys)) ?? d.inputBarKeys
     }
 
     init(host: String, port: Int, username: String, historyTail: Int,
          speechLocale: String, autoEnter: Bool, autoScrollToBottom: Bool,
-         maxWarmSessions: Int) {
+         maxWarmSessions: Int, inputBarKeys: [CustomKey]) {
         self.host = host
         self.port = port
         self.username = username
@@ -80,5 +122,6 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         self.autoEnter = autoEnter
         self.autoScrollToBottom = autoScrollToBottom
         self.maxWarmSessions = maxWarmSessions
+        self.inputBarKeys = inputBarKeys
     }
 }

@@ -121,15 +121,9 @@ struct InputBar: View {
     private var specialKeysRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                specialKey("Esc", bytes: [0x1B])
-                specialKey("Tab", bytes: [0x09])
-                specialKey("←", bytes: [0x1B, 0x5B, 0x44])
-                specialKey("↓", bytes: [0x1B, 0x5B, 0x42])
-                specialKey("↑", bytes: [0x1B, 0x5B, 0x41])
-                specialKey("→", bytes: [0x1B, 0x5B, 0x43])
-                specialKey("⌃C", bytes: [0x03])
-                specialKey("⌃D", bytes: [0x04])
-                specialKey("⌃Z", bytes: [0x1A])
+                ForEach(appState.config.inputBarKeys) { key in
+                    specialKey(key.label, bytes: key.bytes)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)

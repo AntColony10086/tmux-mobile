@@ -131,7 +131,11 @@ struct TerminalHostView: UIViewRepresentable {
         private var didStartSession = false
 
         /// How many points of finger travel equal one tmux wheel tick.
-        private let scrollStep: CGFloat = 25
+        /// One tick ≈ one page of scrollback (the S-PageUp + PageUp combo).
+        /// 100pt = a deliberate swipe scrolls one page; a tiny flick does
+        /// nothing. Earlier values around 25pt made tiny swipes scroll many
+        /// pages.
+        private let scrollStep: CGFloat = 100
 
         /// Cumulative vertical translation already converted to wheel events
         /// during the current pan. Reset on .began / .ended.
