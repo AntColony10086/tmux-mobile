@@ -104,7 +104,9 @@ final class AppState {
     private let client = SSHTmuxClient()
 
     private init() {
-        self.config = ConnectionConfig.load()
+        var loaded = ConnectionConfig.load()
+        Self.applyOneTimeKeyMigrations(into: &loaded)
+        self.config = loaded
         // Populate session cache from disk asynchronously after init so the
         // list shows something even before the first poll completes.
         Task { [weak self] in
@@ -112,6 +114,33 @@ final class AppState {
             if let cached = await StateCache.shared.loadSessions() {
                 self.sessions = cached
             }
+        }
+    }
+
+    /// One-shot migrations to the `inputBarKeys` array. Each migration is
+    /// guarded by a UserDefaults flag so the user's intentional edits
+    /// (e.g. removing a key) aren't undone the next launch.
+    private static func applyOneTimeKeyMigrations(into config: inout ConnectionConfig) {
+        let ud = UserDefaults.standard
+        var didMutate = false
+
+        // Migration: ensure a Backspace (⌫, byte 0x7F) is present once, so
+        // users upgrading from a version without it get it added next to Tab.
+        let backspaceFlag = "migration.inputBarKeys.backspace.v1"
+        if !ud.bool(forKey: backspaceFlag) {
+            if !config.inputBarKeys.contains(where: { $0.bytes == [0x7F] }) {
+                let insertAt = min(2, config.inputBarKeys.count)
+                config.inputBarKeys.insert(
+                    CustomKey(label: "⌫", bytes: [0x7F]),
+                    at: insertAt
+                )
+                didMutate = true
+            }
+            ud.set(true, forKey: backspaceFlag)
+        }
+
+        if didMutate {
+            config.save()
         }
     }
 
