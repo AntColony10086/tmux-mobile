@@ -24,6 +24,7 @@ struct TerminalScreen: View {
             if case .floating(let origin) = appState.config.inputBarMode {
                 FloatingInputBarContainer(origin: origin)
             }
+            ArcSwitcherOverlay()
         }
     }
 }
