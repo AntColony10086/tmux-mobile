@@ -82,11 +82,10 @@ final class AppState {
     /// entered by the scrollback gesture. Persisted across gestures so
     /// the gesture doesn't re-send `S-PageUp` (which jumps the viewport
     /// half a page) every time the user starts a new swipe. Cleared when
-    /// composed input is sent or warm sessions are torn down. Note: if
-    /// the user exits copy-mode through some other path (typing `q` via
-    /// the keyboard toggle) this flag can be stale; the next gesture
-    /// would send `Ctrl-Y`/`Ctrl-E` into the shell, which is annoying
-    /// but recoverable.
+    /// composed input is sent or warm sessions are torn down. The
+    /// scrollback gesture also calls `refreshInScrollback()` at the start
+    /// of each gesture to catch out-of-band exits (user typed `q`, sent
+    /// keys via the special-keys row, external tmux command, etc.).
     var inScrollback: Bool = false
 
     // MARK: - Connection / config
@@ -136,6 +135,19 @@ final class AppState {
             return p
         } catch {
             return nil
+        }
+    }
+
+    /// Query tmux for the actual copy-mode state of the active session and
+    /// sync `inScrollback` to it. Called by the scrollback gesture at the
+    /// start of each drag so a stale flag (from out-of-band copy-mode
+    /// exits) gets corrected before the loop starts sending scroll keys.
+    /// Silent on failure — the cached flag stays as-is.
+    func refreshInScrollback() async {
+        guard let id = activeTerminalId else { return }
+        guard let actually = try? await client.paneInMode(forId: id) else { return }
+        if inScrollback != actually {
+            inScrollback = actually
         }
     }
 

@@ -82,6 +82,17 @@ actor SSHTmuxClient {
         return raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// `tmux display -p -t $N '#{pane_in_mode}'` — true if the active pane
+    /// is in any tmux mode (copy-mode, choose-mode, etc.). Used by the
+    /// scrollback gesture to detect when our cached `inScrollback` flag
+    /// has gone stale (e.g. user typed `q` to exit copy-mode out-of-band).
+    func paneInMode(forId id: Int) async throws -> Bool {
+        let cmd = Self.pathPrefix
+            + "tmux display -p -t \(shellSingleQuote("$\(id)")) '#{pane_in_mode}'"
+        let raw = try await transport.run(cmd)
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines) == "1"
+    }
+
     /// Returns a factory closure that produces the live `Citadel.SSHClient`
     /// from this client's own transport. Used by `AppState` to wire up
     /// `SFTPTransferClient` without exposing `transport` directly.

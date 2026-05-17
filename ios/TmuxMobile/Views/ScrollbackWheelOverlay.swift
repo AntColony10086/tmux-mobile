@@ -177,6 +177,11 @@ extension ScrollbackWheelOverlay {
     private func startScrollLoop() {
         scrollTask?.cancel()
         scrollTask = Task { @MainActor in
+            // One-shot sync: the cached inScrollback flag goes stale when
+            // the user exits copy-mode out-of-band (typing `q`, sending
+            // special keys, etc.). Verify against tmux before trusting it.
+            await appState.refreshInScrollback()
+
             while !Task.isCancelled {
                 let dy = fingerDy
                 let lps = linesPerSecond(absDy: abs(dy))
