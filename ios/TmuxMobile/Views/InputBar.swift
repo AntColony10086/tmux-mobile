@@ -60,6 +60,18 @@ struct InputBar: View {
     @State private var showFileImporter: Bool = false
     @State private var showTransferMenu: Bool = false
     @State private var showServerBrowser: Bool = false
+
+    /// Expanded input mode — WeChat-style. When false (default) the
+    /// field caps at 2 lines (~62pt). When true the field jumps to a
+    /// fixed 220pt editor area so the user can compose long input
+    /// without word-wrap pushing everything off-screen.
+    @State private var isExpanded: Bool = false
+
+    private static let compactMaxHeight: CGFloat = 62  // 1 line = 40, 2 lines ≈ 62
+    private static let expandedHeight: CGFloat = 220
+
+    private var fieldMinHeight: CGFloat { isExpanded ? Self.expandedHeight : 40 }
+    private var fieldMaxHeight: CGFloat { isExpanded ? Self.expandedHeight : Self.compactMaxHeight }
     @State private var downloadedFileURL: URL? = nil
     @State private var initialBrowserPath: String? = nil
 
@@ -72,8 +84,9 @@ struct InputBar: View {
             Divider()
             specialKeysRow
             Divider()
-            HStack(spacing: 8) {
+            HStack(alignment: .bottom, spacing: 8) {
                 keyboardToggleButton
+                expandToggleButton
                 textFieldArea(bindable: $bindableAppState.inputText)
 
                 MicButton(
@@ -186,7 +199,7 @@ struct InputBar: View {
                 cursorPosition: $cursorPosition,
                 isActive: appState.activeTerminal != nil,
                 keyboardVisible: keyboardVisible,
-                maxHeight: 120,
+                maxHeight: fieldMaxHeight,
                 onSubmit: send,
                 interceptKey: { typed in
                     // Sticky Ctrl: if armed and a single ASCII letter is
@@ -212,20 +225,23 @@ struct InputBar: View {
                 }
             )
         }
-        // UITextView's intrinsicContentSize drives the actual height,
-        // floored at 40pt inside AutoResizingTextView so single-line
-        // text — empty, "a", or a full-width unwrapped line — always
-        // sits at exactly the button-row height. The field grows only
-        // when content wraps to a second line, capping at 120pt with
-        // internal scroll past that.
-        //
-        // The .animation here uses the SAME easeInOut(0.15) curve as
-        // the trailing button's icon morph, so the rare height change
-        // (newline added / wrap to 2 lines) runs in lockstep with the
-        // 📎↔︎✈️ swap rather than racing ahead and pushing the button
-        // mid-morph.
-        .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 120, alignment: .leading)
+        // Compact mode: 40-62pt (1-2 lines, content-driven via
+        // AutoResizingTextView's 40pt-floored intrinsic).
+        // Expanded mode: fixed 220pt (min == max → no growth, just a
+        // big editor area regardless of content).
+        // .animation on inputText matches the trailing button's icon
+        // morph curve (0.15s ease) so wrap-induced height changes move
+        // the buttons in lockstep with the 📎↔︎✈️ swap; .animation on
+        // isExpanded uses a slightly slower 0.22s ease for the big
+        // mode-toggle jump.
+        .frame(
+            maxWidth: .infinity,
+            minHeight: fieldMinHeight,
+            maxHeight: fieldMaxHeight,
+            alignment: .leading
+        )
         .animation(.easeInOut(duration: 0.15), value: appState.inputText)
+        .animation(.easeInOut(duration: 0.22), value: isExpanded)
         .background(
             RoundedRectangle(cornerRadius: 18)
                 .fill(Color(.secondarySystemBackground))
@@ -275,6 +291,29 @@ struct InputBar: View {
         .buttonStyle(.plain)
         .disabled(appState.activeTerminal == nil)
         .accessibilityLabel(keyboardVisible ? "Hide keyboard" : "Show keyboard")
+    }
+
+    /// WeChat-style expand toggle. Compact (default): input field caps
+    /// at 2 lines. Expanded: jumps to a fixed 220pt editor area so the
+    /// user can compose a long command without word-wrap pushing
+    /// everything off-screen. Tapping again collapses.
+    private var expandToggleButton: some View {
+        Button {
+            isExpanded.toggle()
+        } label: {
+            Image(systemName: isExpanded
+                ? "arrow.down.right.and.arrow.up.left"
+                : "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 18))
+                .foregroundStyle(isExpanded ? Color.accentColor : Color.secondary)
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
+                .contentTransition(.symbolEffect(.replace))
+                .animation(.easeInOut(duration: 0.15), value: isExpanded)
+        }
+        .buttonStyle(.plain)
+        .disabled(appState.activeTerminal == nil)
+        .accessibilityLabel(isExpanded ? "Collapse input" : "Expand input")
     }
 
     private var specialKeysRow: some View {
