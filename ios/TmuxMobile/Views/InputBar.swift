@@ -60,6 +60,8 @@ struct InputBar: View {
     @State private var showFileImporter: Bool = false
     @State private var showTransferMenu: Bool = false
     @State private var showServerBrowser: Bool = false
+    @State private var downloadedFileURL: URL? = nil
+    @State private var initialBrowserPath: String? = nil
 
     var body: some View {
         @Bindable var bindableAppState = appState
@@ -118,6 +120,25 @@ struct InputBar: View {
         ) { result in
             handleFilePick(result)
         }
+        .sheet(isPresented: $showServerBrowser, onDismiss: { initialBrowserPath = nil }) {
+            if let path = initialBrowserPath {
+                ServerFileBrowser(initialPath: path) { url in
+                    downloadedFileURL = url
+                }
+            } else {
+                ProgressView()
+                    .task { initialBrowserPath = await resolveInitialBrowserPath() }
+            }
+        }
+        .sheet(item: Binding(
+            get: { downloadedFileURL.map(IdentifiedURL.init) },
+            set: { downloadedFileURL = $0?.url }
+        )) { idURL in
+            ShareLink(item: idURL.url) {
+                Label("Save \(idURL.url.lastPathComponent)", systemImage: "square.and.arrow.up")
+                    .padding()
+            }
+        }
     }
 
     private func handleFilePick(_ result: Result<[URL], Error>) {
@@ -134,6 +155,20 @@ struct InputBar: View {
                 appState.transfers.enqueueUpload(localURL: url, remotePath: remotePath)
             }
         }
+    }
+
+    private struct IdentifiedURL: Identifiable {
+        let url: URL
+        var id: String { url.path }
+    }
+
+    private func resolveInitialBrowserPath() async -> String {
+        guard let sessionId = appState.activeTerminalId,
+              let cwd = await appState.paneCurrentPath(forSessionId: sessionId)
+        else {
+            return "/"
+        }
+        return cwd
     }
 
     @ViewBuilder
