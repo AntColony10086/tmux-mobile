@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Right-edge hold-to-scroll for tmux scrollback. Finger drag distance
+/// Left-edge hold-to-scroll for tmux scrollback. Finger drag distance
 /// from the touch-down point maps continuously to scroll speed (lines/sec):
 ///
 /// - |dy| < deadZone → paused (lets the user hold without scrolling)
@@ -11,14 +11,14 @@ import UIKit
 ///
 /// Sign of dy picks direction (negative = up = older, positive = down = newer).
 ///
-/// While dragging, a vertical ruler renders ~36pt inside the right edge,
+/// While dragging, a vertical ruler renders ~36pt inside the left edge,
 /// centered on the touch-down point: dead-zone band, reference ticks at
 /// ±100 and ±maxDistance, a thumb that tracks the finger (clamped to the
-/// visible range), and a small speed badge next to the thumb.
+/// visible range), and a small speed badge to the right of the thumb.
 struct ScrollbackWheelOverlay: View {
     @Environment(AppState.self) private var appState
 
-    /// Touch must start within this many points of the right edge to engage.
+    /// Touch must start within this many points of the left edge to engage.
     static let edgeWidth: CGFloat = 24
     /// |dy| below this is the dead zone — no scrolling.
     static let deadZone: CGFloat = 15
@@ -32,7 +32,7 @@ struct ScrollbackWheelOverlay: View {
     /// Hard floor on the sleep interval — guards against runaway loops
     /// if the speed math underflows.
     static let minInterval: TimeInterval = 0.020
-    /// Horizontal inset from the right edge for the ruler track.
+    /// Horizontal inset from the left edge for the ruler track.
     static let rulerInset: CGFloat = 36
 
     @State private var anchor: CGPoint? = nil
@@ -50,18 +50,18 @@ struct ScrollbackWheelOverlay: View {
                         .allowsHitTesting(false)
                         .transition(.opacity)
 
-                    ruler(anchor: anchor, screenWidth: geo.size.width)
+                    ruler(anchor: anchor)
                         .allowsHitTesting(false)
                         .transition(
-                            .scale(scale: 0.82, anchor: .trailing)
+                            .scale(scale: 0.82, anchor: .leading)
                                 .combined(with: .opacity)
                         )
                 }
             }
             .animation(.spring(response: 0.32, dampingFraction: 0.78), value: anchor == nil)
             .frame(width: geo.size.width, height: geo.size.height)
-            .overlay(alignment: .trailing) {
-                // Invisible right-edge strip that catches the gesture start.
+            .overlay(alignment: .leading) {
+                // Invisible left-edge strip that catches the gesture start.
                 // Limited to the middle 50% of the screen height — the top
                 // and bottom 25% are reserved as safe zones so common
                 // grip / status-bar / home-indicator touches don't accidentally
@@ -84,12 +84,12 @@ struct ScrollbackWheelOverlay: View {
     }
 
     @ViewBuilder
-    private func ruler(anchor: CGPoint, screenWidth: CGFloat) -> some View {
+    private func ruler(anchor: CGPoint) -> some View {
         let absDy = abs(fingerDy)
         let lps = linesPerSecond(absDy: absDy)
         let inDead = absDy < Self.deadZone
         let clampedDy = max(-Self.maxDistance, min(Self.maxDistance, fingerDy))
-        let rulerX = screenWidth - Self.rulerInset
+        let rulerX = Self.rulerInset
         let thumbColor: Color = {
             if inDead { return .gray }
             if lps > 30 { return .red }
@@ -133,7 +133,7 @@ struct ScrollbackWheelOverlay: View {
                 RoundedRectangle(cornerRadius: 5)
                     .fill(Color.black.opacity(0.7))
             )
-            .position(x: rulerX - 42, y: anchor.y + clampedDy)
+            .position(x: rulerX + 42, y: anchor.y + clampedDy)
             // Animate only on integer-rate ticks so the digit rolls
             // smoothly without re-firing on sub-line-per-second jitter.
             .animation(.easeOut(duration: 0.18), value: Int(lps.rounded()))

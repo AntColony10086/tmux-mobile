@@ -1,12 +1,13 @@
 import SwiftUI
 import UIKit
 
-/// Left-edge swipe-in to summon a scrubbing arc session switcher.
+/// Right-edge swipe-in to summon a scrubbing arc session switcher.
 ///
-/// Visual: anchor point on the left edge; a semicircle to the right
+/// Visual: anchor point on the right edge; a semicircle to the left
 /// shows up to (visibleHalfWindow * 2 + 1 = 7) sessions at once,
 /// scaled and faded by distance from the focus slot at the centre
-/// (angle 0°, directly right of the anchor).
+/// (angle 0°, directly left of the anchor — the arc is mirrored from
+/// the left-edge layout by negating the x-component of pointOnArc).
 ///
 /// Gesture: a single vertical drag scrubs through ALL sessions —
 /// every `dragYPerItem` (30pt) of finger movement shifts focus by one
@@ -19,7 +20,7 @@ import UIKit
 struct ArcSwitcherOverlay: View {
     @Environment(AppState.self) private var appState
 
-    /// Touch must start within this many points of the left edge to engage.
+    /// Touch must start within this many points of the right edge to engage.
     static let edgeWidth: CGFloat = 24
 
     @State private var anchor: CGPoint? = nil
@@ -47,8 +48,8 @@ struct ArcSwitcherOverlay: View {
             )
             .allowsHitTesting(anchor != nil)
         }
-        .overlay(alignment: .leading) {
-            // Invisible left-edge strip that catches the gesture start.
+        .overlay(alignment: .trailing) {
+            // Invisible right-edge strip that catches the gesture start.
             // Limited to the middle 50% of the screen height — the top
             // and bottom 25% are reserved as safe zones so common
             // grip / status-bar / home-indicator touches don't accidentally
@@ -104,8 +105,10 @@ struct ArcSwitcherOverlay: View {
 
     private func pointOnArc(anchor: CGPoint, angleDegrees: Double,
                             radius: CGFloat) -> CGPoint {
+        // Anchor is on the right edge, so the arc extends LEFTWARD —
+        // negate the cosine to mirror the original right-facing layout.
         let rad = angleDegrees * .pi / 180
-        let dx = radius * CGFloat(cos(rad))
+        let dx = -radius * CGFloat(cos(rad))
         let dy = radius * CGFloat(sin(rad))
         return CGPoint(x: anchor.x + dx, y: anchor.y + dy)
     }
@@ -116,7 +119,7 @@ struct ArcSwitcherOverlay: View {
         if anchor == nil {
             let startsAtEdge: Bool = {
                 if screenSize.width > 0 {
-                    return value.startLocation.x <= Self.edgeWidth
+                    return value.startLocation.x >= screenSize.width - Self.edgeWidth
                 }
                 return true   // overlay-strip path is already edge-filtered
             }()

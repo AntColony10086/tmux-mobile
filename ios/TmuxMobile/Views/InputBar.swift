@@ -425,7 +425,7 @@ private struct MicButton: View {
         Image(systemName: isRecording ? "mic.fill" : "mic")
             .font(.system(size: 22))
             .foregroundStyle(buttonForeground)
-            .frame(width: 44, height: 44)
+            .frame(width: 40, height: 40)
             .background(Circle().fill(isRecording ? Color.red.opacity(0.15) : Color.clear))
             .contentShape(Rectangle())
             .gesture(
