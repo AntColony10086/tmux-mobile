@@ -212,18 +212,26 @@ struct InputBar: View {
                 }
             )
         }
-        // 40pt min matches the surrounding round button row (WeChat-style
-        // flat bar when empty); 120pt cap is honoured by the underlying
-        // UITextView (turns on internal scroll once content would exceed
-        // it). The actual frame height is driven by UITextView's
-        // intrinsicContentSize, so it grows line-by-line — never jumps to
-        // the max as soon as the user types a character.
+        // Empty: hard-cap at 40pt so the bar matches the surrounding
+        //   round button row (WeChat-style flat). Without the cap,
+        //   UITextView's intrinsic plus its own internal padding pushes
+        //   the field a bit taller than the buttons.
+        // Non-empty: 40–120pt range. UITextView's intrinsicContentSize
+        //   drives the actual height so it grows line-by-line (40 for
+        //   one line, ~60 for two, etc.), capping at 120 with internal
+        //   scroll.
+        // .animation(nil, value: isEmpty) disables interpolation across
+        //   the maxHeight flip so the frame doesn't transiently overshoot
+        //   toward 120 on the first character, which would jostle the
+        //   trailing button mid-icon-morph. The morph still animates on
+        //   its own 0.15s ease via TrailingActionButton's own modifier.
         .frame(
             maxWidth: .infinity,
             minHeight: 40,
-            maxHeight: 120,
+            maxHeight: appState.inputText.isEmpty ? 40 : 120,
             alignment: .leading
         )
+        .animation(nil, value: appState.inputText.isEmpty)
         .background(
             RoundedRectangle(cornerRadius: 18)
                 .fill(Color(.secondarySystemBackground))
