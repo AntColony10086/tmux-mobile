@@ -39,12 +39,13 @@ struct DrawerListView: View {
                 .background(Color(.systemBackground))
 
             // Drawer content (terminal + InputBar + overlays + pinned
-            // title bar). Only takes hits / receives layout when a
-            // session is active.
-            if appState.activeTerminalId != nil {
-                drawerBody
-                    .transition(.opacity)
-            }
+            // title bar). Always rendered with opacity-controlled
+            // visibility so the warm-pool SwiftTerm views stay alive
+            // across collapse / re-expand and the user doesn't see a
+            // blank terminal until the next byte / interaction arrives.
+            drawerBody
+                .opacity(appState.activeTerminalId != nil ? 1 : 0)
+                .allowsHitTesting(appState.activeTerminalId != nil)
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.85),
                    value: appState.activeTerminalId)
@@ -293,7 +294,6 @@ struct DrawerListView: View {
             .background(Color.black)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             InputBar()
-                .transition(.move(edge: .bottom))
         }
         .padding(.bottom, keyboard.height)
         .ignoresSafeArea(.keyboard, edges: .bottom)
