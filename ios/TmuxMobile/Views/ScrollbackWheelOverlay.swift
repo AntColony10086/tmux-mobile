@@ -80,22 +80,8 @@ struct ScrollbackWheelOverlay: View {
         let direction = inDead ? "·" : (fingerDy < 0 ? "↑" : "↓")
 
         Group {
-            Capsule()
-                .fill(Color.gray.opacity(0.25))
-                .frame(width: 3, height: Self.maxDistance * 2)
-                .position(x: rulerX, y: anchor.y)
-
-            RoundedRectangle(cornerRadius: 2)
-                .fill(Color.gray.opacity(0.35))
-                .frame(width: 14, height: Self.deadZone * 2)
-                .position(x: rulerX, y: anchor.y)
-
-            ForEach([-Self.maxDistance, -100, -Self.deadZone, Self.deadZone, 100, Self.maxDistance], id: \.self) { tick in
-                Rectangle()
-                    .fill(Color.gray.opacity(0.55))
-                    .frame(width: 12, height: 1)
-                    .position(x: rulerX, y: anchor.y + tick)
-            }
+            RulerStaticDecorations(anchorY: anchor.y, rulerX: rulerX)
+                .equatable()
 
             Capsule()
                 .fill(thumbColor)
@@ -144,6 +130,50 @@ struct ScrollbackWheelOverlay: View {
         fingerDy = 0
     }
 
+}
+
+// MARK: - Static ruler decorations
+
+/// Track + dead-zone band + 6 reference tick marks. Inputs depend only
+/// on the anchor position, which is fixed for the duration of a gesture,
+/// so wrapping this in an `Equatable` View lets SwiftUI skip re-evaluating
+/// it on every finger move.
+private struct RulerStaticDecorations: View, Equatable {
+    let anchorY: CGFloat
+    let rulerX: CGFloat
+
+    static let tickOffsets: [CGFloat] = [
+        -ScrollbackWheelOverlay.maxDistance,
+        -100,
+        -ScrollbackWheelOverlay.deadZone,
+         ScrollbackWheelOverlay.deadZone,
+         100,
+         ScrollbackWheelOverlay.maxDistance,
+    ]
+
+    var body: some View {
+        Group {
+            Capsule()
+                .fill(Color.gray.opacity(0.25))
+                .frame(width: 3, height: ScrollbackWheelOverlay.maxDistance * 2)
+                .position(x: rulerX, y: anchorY)
+
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Color.gray.opacity(0.35))
+                .frame(width: 14, height: ScrollbackWheelOverlay.deadZone * 2)
+                .position(x: rulerX, y: anchorY)
+
+            ForEach(Self.tickOffsets, id: \.self) { tick in
+                Rectangle()
+                    .fill(Color.gray.opacity(0.55))
+                    .frame(width: 12, height: 1)
+                    .position(x: rulerX, y: anchorY + tick)
+            }
+        }
+    }
+}
+
+extension ScrollbackWheelOverlay {
     private func startScrollLoop() {
         scrollTask?.cancel()
         scrollTask = Task { @MainActor in
@@ -170,7 +200,11 @@ struct ScrollbackWheelOverlay: View {
                 } else {
                     appState.activeTerminal?.sendScrollLineDown()
                 }
-                haptic.impactOccurred()
+                // Throttle haptics to ~20 Hz max so fast scrolling
+                // doesn't pound the main thread with feedback calls.
+                if interval >= 0.05 {
+                    haptic.impactOccurred()
+                }
                 try? await Task.sleep(for: .seconds(interval))
             }
         }
