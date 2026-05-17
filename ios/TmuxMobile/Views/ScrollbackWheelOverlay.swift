@@ -45,20 +45,39 @@ struct ScrollbackWheelOverlay: View {
         GeometryReader { geo in
             ZStack {
                 if let anchor {
+                    Color.black.opacity(0.18)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+
                     ruler(anchor: anchor, screenWidth: geo.size.width)
                         .allowsHitTesting(false)
+                        .transition(
+                            .scale(scale: 0.82, anchor: .trailing)
+                                .combined(with: .opacity)
+                        )
                 }
             }
+            .animation(.spring(response: 0.32, dampingFraction: 0.78), value: anchor == nil)
             .frame(width: geo.size.width, height: geo.size.height)
             .overlay(alignment: .trailing) {
-                Color.clear
-                    .frame(width: Self.edgeWidth)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                            .onChanged { value in handleChange(value) }
-                            .onEnded { _ in handleEnd() }
-                    )
+                // Invisible right-edge strip that catches the gesture start.
+                // Limited to the middle 50% of the screen height — the top
+                // and bottom 25% are reserved as safe zones so common
+                // grip / status-bar / home-indicator touches don't accidentally
+                // summon the scrollback ruler.
+                GeometryReader { stripGeo in
+                    Color.clear
+                        .frame(width: Self.edgeWidth, height: stripGeo.size.height * 0.5)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                                .onChanged { value in handleChange(value) }
+                                .onEnded { _ in handleEnd() }
+                        )
+                        .frame(maxHeight: .infinity)
+                }
+                .frame(width: Self.edgeWidth)
             }
         }
         .ignoresSafeArea()
@@ -77,6 +96,12 @@ struct ScrollbackWheelOverlay: View {
             if lps > 12 { return .orange }
             return .accentColor
         }()
+        // Speed-driven thumb scale: 1.0 in dead zone, growing up to ~2.0
+        // as speed approaches max. Gives a continuous visual cue for how
+        // hard you're pushing on top of the colour shift.
+        let speedFraction = min(1.0, lps / Self.maxLinesPerSecond)
+        let thumbScaleY: CGFloat = inDead ? 1.0 : 1.0 + CGFloat(speedFraction) * 1.0
+        let thumbScaleX: CGFloat = inDead ? 1.0 : 1.0 + CGFloat(speedFraction) * 0.4
         let direction = inDead ? "·" : (fingerDy < 0 ? "↑" : "↓")
 
         Group {
@@ -86,13 +111,20 @@ struct ScrollbackWheelOverlay: View {
             Capsule()
                 .fill(thumbColor)
                 .frame(width: 22, height: 6)
+                .scaleEffect(x: thumbScaleX, y: thumbScaleY, anchor: .center)
+                .shadow(color: thumbColor.opacity(inDead ? 0 : 0.55), radius: 8, x: 0, y: 0)
                 .position(x: rulerX, y: anchor.y + clampedDy)
+                // Smooth crossfade between the gray/blue/orange/red buckets.
+                // Only fires at the three bucket boundaries (12 & 30 lps and
+                // the dead-zone edge), so it doesn't fight finger tracking.
+                .animation(.easeOut(duration: 0.2), value: thumbColor)
 
             HStack(spacing: 4) {
                 Text(direction)
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                 Text("\(Int(lps.rounded()))/s")
                     .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .contentTransition(.numericText())
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 6)
@@ -102,6 +134,9 @@ struct ScrollbackWheelOverlay: View {
                     .fill(Color.black.opacity(0.7))
             )
             .position(x: rulerX - 42, y: anchor.y + clampedDy)
+            // Animate only on integer-rate ticks so the digit rolls
+            // smoothly without re-firing on sub-line-per-second jitter.
+            .animation(.easeOut(duration: 0.18), value: Int(lps.rounded()))
         }
     }
 

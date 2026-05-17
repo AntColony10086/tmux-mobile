@@ -48,16 +48,23 @@ struct ArcSwitcherOverlay: View {
             .allowsHitTesting(anchor != nil)
         }
         .overlay(alignment: .leading) {
-            // Invisible left-edge strip that catches the gesture start
-            // without covering the terminal when idle.
-            Color.clear
-                .frame(width: Self.edgeWidth)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                        .onChanged { value in handleChange(value, screenSize: .zero) }
-                        .onEnded { _ in handleEnd() }
-                )
+            // Invisible left-edge strip that catches the gesture start.
+            // Limited to the middle 50% of the screen height — the top
+            // and bottom 25% are reserved as safe zones so common
+            // grip / status-bar / home-indicator touches don't accidentally
+            // summon the arc.
+            GeometryReader { geo in
+                Color.clear
+                    .frame(width: Self.edgeWidth, height: geo.size.height * 0.5)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                            .onChanged { value in handleChange(value, screenSize: .zero) }
+                            .onEnded { _ in handleEnd() }
+                    )
+                    .frame(maxHeight: .infinity)
+            }
+            .frame(width: Self.edgeWidth)
         }
     }
 

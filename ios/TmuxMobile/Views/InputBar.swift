@@ -85,8 +85,7 @@ struct InputBar: View {
             specialKeysRow
             Divider()
             HStack(alignment: .bottom, spacing: 8) {
-                keyboardToggleButton
-                expandToggleButton
+                keyboardControlStack
                 textFieldArea(bindable: $bindableAppState.inputText)
 
                 MicButton(
@@ -278,14 +277,28 @@ struct InputBar: View {
         cursorPosition = (trimmed as NSString).length
     }
 
+    /// Two stacked half-height controls occupying the column where the
+    /// keyboard toggle used to sit alone. Expand-toggle on top (less
+    /// frequent, mode-switching action); keyboard toggle on the bottom
+    /// (more frequent, closer to the thumb when gripping the device).
+    /// Combined footprint matches the original single 40×40 button so
+    /// the row layout stays compact.
+    private var keyboardControlStack: some View {
+        VStack(spacing: 0) {
+            expandToggleButton
+            keyboardToggleButton
+        }
+        .frame(width: 40, height: 40)
+    }
+
     private var keyboardToggleButton: some View {
         Button {
             keyboardVisible.toggle()
         } label: {
             Image(systemName: keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard")
-                .font(.system(size: 20))
+                .font(.system(size: 15))
                 .foregroundStyle(keyboardVisible ? Color.accentColor : Color.secondary)
-                .frame(width: 40, height: 40)
+                .frame(width: 40, height: 22)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -304,9 +317,9 @@ struct InputBar: View {
             Image(systemName: isExpanded
                 ? "arrow.down.right.and.arrow.up.left"
                 : "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 18))
+                .font(.system(size: 13))
                 .foregroundStyle(isExpanded ? Color.accentColor : Color.secondary)
-                .frame(width: 40, height: 40)
+                .frame(width: 40, height: 18)
                 .contentShape(Rectangle())
                 .contentTransition(.symbolEffect(.replace))
                 .animation(.easeInOut(duration: 0.15), value: isExpanded)
