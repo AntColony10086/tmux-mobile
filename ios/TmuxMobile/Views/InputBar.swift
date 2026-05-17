@@ -284,7 +284,12 @@ struct InputBar: View {
     /// Combined footprint matches the original single 40×40 button so
     /// the row layout stays compact.
     private var keyboardControlStack: some View {
-        VStack(spacing: 0) {
+        // Shrink each tap target to 16pt so the two icons can share
+        // an 8pt breathing gap in the middle. Reclaims the slack that
+        // used to sit above the expand icon and pushes it between the
+        // two so they stop visually colliding. Total still 40pt so
+        // the input bar height is unchanged.
+        VStack(spacing: 8) {
             expandToggleButton
             keyboardToggleButton
         }
@@ -296,9 +301,9 @@ struct InputBar: View {
             keyboardVisible.toggle()
         } label: {
             Image(systemName: keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard")
-                .font(.system(size: 15))
+                .font(.system(size: 14))
                 .foregroundStyle(keyboardVisible ? Color.accentColor : Color.secondary)
-                .frame(width: 40, height: 22)
+                .frame(width: 40, height: 16)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -319,7 +324,7 @@ struct InputBar: View {
                 : "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: 13))
                 .foregroundStyle(isExpanded ? Color.accentColor : Color.secondary)
-                .frame(width: 40, height: 18)
+                .frame(width: 40, height: 16)
                 .contentShape(Rectangle())
                 .contentTransition(.symbolEffect(.replace))
                 .animation(.easeInOut(duration: 0.15), value: isExpanded)
