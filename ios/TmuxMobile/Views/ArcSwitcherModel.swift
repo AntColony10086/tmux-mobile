@@ -1,74 +1,115 @@
 import Foundation
+import CoreGraphics
 
-/// Pure-Swift model for the arc session switcher. No view code; tested in
-/// isolation. Holds the visible 5-session window centred on the current
-/// session, exposes angle ↔ index conversion, and supports scrolling the
-/// window past the visible window when the user has >5 sessions.
+/// Pure-Swift model for the scrubbing arc session switcher.
+///
+/// User flow: a left-edge drag anchors at the touch-down point. As the
+/// finger moves vertically, a "focused float index" pans through ALL
+/// sessions — every `dragYPerItem` of vertical movement shifts focus by
+/// one. The arc renders a window of (visibleHalfWindow * 2 + 1) items
+/// around the focus, with smooth fractional positioning so dragging
+/// looks continuous (not snap-by-snap).
+///
+/// No-view-code, so it's testable in isolation.
 struct ArcSwitcherModel {
-    static let visibleCapacity = 5
-    /// Total angular span of the arc, in degrees.
-    static let angleSpanDegrees: Double = 120
-    /// Half-span; the arc goes from -halfSpan to +halfSpan.
-    static var halfSpanDegrees: Double { angleSpanDegrees / 2 }
+    // MARK: Tunables (constants)
+
+    /// Items shown on each side of the focused item. Total visible = 2N+1.
+    static let visibleHalfWindow: Int = 3
+    /// Angular spacing between adjacent items, in degrees. Multiplied by
+    /// `visibleHalfWindow` gives the arc's half-angle.
+    static let angleStepDegrees: Double = 25
+    /// Finger Y-distance per one-item focus shift, in points.
+    static let dragYPerItem: CGFloat = 30
+    /// Radius of the arc in points (distance from anchor to item centres).
+    static let radius: CGFloat = 120
+    /// Scale of the focused item (item at the centre of the arc).
+    static let maxScale: CGFloat = 1.5
+    /// Scale of items at the far edge of the visible window.
+    static let minScale: CGFloat = 0.5
+    /// Opacity of items at the far edge of the visible window. Focus = 1.0.
+    static let edgeOpacity: Double = 0.4
+
+    // MARK: State
 
     let sessions: [TmuxSession]
-    private(set) var visibleSessions: [TmuxSession]
-    private var windowStart: Int  // index into `sessions` of first visible item
+    /// Index (into `sessions`) of whichever session was active at drag start.
+    /// The float focus offset is computed relative to this.
+    let baseIndex: Int
 
     init(sessions: [TmuxSession], currentId: Int) {
         self.sessions = sessions
-        if sessions.isEmpty {
-            self.visibleSessions = []
-            self.windowStart = 0
-            return
+        self.baseIndex = sessions.firstIndex(where: { $0.id == currentId }) ?? 0
+    }
+
+    // MARK: Focus math
+
+    /// Continuous focused-index given a vertical finger delta from the
+    /// anchor. `dragDy` is positive when the finger is below the anchor
+    /// (finger ↓ ⇒ focus moves to later sessions). Clamped to a valid
+    /// session-index range.
+    func focusedFloatIndex(dragDy: CGFloat) -> Double {
+        guard !sessions.isEmpty else { return 0 }
+        let shift = Double(dragDy / Self.dragYPerItem)
+        let raw = Double(baseIndex) + shift
+        let maxIdx = Double(sessions.count - 1)
+        return max(0, min(maxIdx, raw))
+    }
+
+    /// Integer focused-index = rounded float, clamped.
+    func focusedIndex(dragDy: CGFloat) -> Int {
+        guard !sessions.isEmpty else { return 0 }
+        let idx = Int(focusedFloatIndex(dragDy: dragDy).rounded())
+        return max(0, min(sessions.count - 1, idx))
+    }
+
+    // MARK: Visible items
+
+    /// One renderable arc slot.
+    struct VisibleItem: Equatable {
+        let index: Int
+        let session: TmuxSession
+        /// Distance (in slot units) from the focus centre. 0 = focused,
+        /// negative = above, positive = below. Can be fractional during a
+        /// continuous drag.
+        let slotOffset: Double
+    }
+
+    /// All items currently within the visible window for the given finger
+    /// drag. Each carries its slot offset for the overlay to translate
+    /// into position / scale / opacity.
+    func visibleItems(dragDy: CGFloat) -> [VisibleItem] {
+        let focusFloat = focusedFloatIndex(dragDy: dragDy)
+        let halfWindow = Double(Self.visibleHalfWindow) + 0.5
+        var out: [VisibleItem] = []
+        for (i, s) in sessions.enumerated() {
+            let offset = Double(i) - focusFloat
+            if abs(offset) <= halfWindow {
+                out.append(VisibleItem(index: i, session: s, slotOffset: offset))
+            }
         }
-        let cap = Self.visibleCapacity
-        let total = sessions.count
-        if total <= cap {
-            self.windowStart = 0
-            self.visibleSessions = sessions
-            return
-        }
-        let currentIdx = sessions.firstIndex(where: { $0.id == currentId }) ?? 0
-        // Center the window on the current session, clamped to bounds.
-        var start = currentIdx - cap / 2
-        if start < 0 { start = 0 }
-        if start + cap > total { start = total - cap }
-        self.windowStart = start
-        self.visibleSessions = Array(sessions[start..<(start + cap)])
+        return out
     }
 
-    /// Slide the visible window by `delta` items. Positive = forward
-    /// (skip toward end), negative = backward. Clamps at array ends.
-    mutating func scroll(by delta: Int) {
-        guard sessions.count > Self.visibleCapacity else { return }
-        let total = sessions.count
-        var s = windowStart + delta
-        if s < 0 { s = 0 }
-        if s + Self.visibleCapacity > total { s = total - Self.visibleCapacity }
-        windowStart = s
-        visibleSessions = Array(sessions[s..<(s + Self.visibleCapacity)])
+    // MARK: Pure helpers (used by overlay for rendering)
+
+    /// Angle (degrees) at which an item with the given slot offset sits on
+    /// the arc. 0° = horizontal-right of the anchor (the focused slot).
+    /// Negative = above, positive = below.
+    static func angle(forSlotOffset offset: Double) -> Double {
+        offset * angleStepDegrees
     }
 
-    /// Snap a touch angle (degrees, where 0° = horizontal-left, -90° = up,
-    /// +90° = down) to the nearest visible-index. Out-of-range clamps.
-    func indexForAngle(degrees: Double) -> Int {
-        guard !visibleSessions.isEmpty else { return 0 }
-        let half = Self.halfSpanDegrees
-        let clamped = max(-half, min(half, degrees))
-        let n = visibleSessions.count
-        if n == 1 { return 0 }
-        let normalized = (clamped + half) / Self.angleSpanDegrees
-        let idx = Int(round(normalized * Double(n - 1)))
-        return max(0, min(n - 1, idx))
+    /// Linear scale from `maxScale` (offset 0) down to `minScale` (offset
+    /// at the visible edge). Beyond the edge, returns `minScale`.
+    static func scale(forSlotOffset offset: Double) -> CGFloat {
+        let t = min(1.0, abs(offset) / Double(visibleHalfWindow))
+        return maxScale - (maxScale - minScale) * CGFloat(t)
     }
 
-    /// Inverse of `indexForAngle`. Returns the angle (degrees) at which
-    /// `index` is placed.
-    func angleForIndex(_ index: Int) -> Double {
-        let n = visibleSessions.count
-        if n <= 1 { return 0 }
-        let normalized = Double(index) / Double(n - 1)
-        return normalized * Self.angleSpanDegrees - Self.halfSpanDegrees
+    /// Linear opacity from 1.0 (focus) to `edgeOpacity` (visible edge).
+    static func opacity(forSlotOffset offset: Double) -> Double {
+        let t = min(1.0, abs(offset) / Double(visibleHalfWindow))
+        return 1.0 - (1.0 - edgeOpacity) * t
     }
 }
