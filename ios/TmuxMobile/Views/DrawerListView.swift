@@ -183,8 +183,9 @@ struct DrawerListView: View {
         .transition(.opacity)
     }
 
-    /// 1.0 when the row should be visible in its normal place; 0 when
-    /// the row is sliding off-screen as part of a drawer-open transition.
+    /// 1.0 when no drawer is open; 0 when any drawer is open (rows fade
+    /// out as they slide off-screen; the selected row hides its residual
+    /// content while its name morphs to the top via matchedGeometry).
     private func rowOpacity(at idx: Int) -> Double {
         guard let activeIdx = activeIndex else { return 1 }
         if idx == activeIdx { return 0 }   // selected row's residual content hides
@@ -310,7 +311,7 @@ struct DrawerListView: View {
             Text(session.name)
                 .font(.headline)
                 .lineLimit(1)
-                .matchedGeometryEffect(id: session.id, in: drawerNS)
+                .matchedGeometryEffect(id: session.id, in: drawerNS, isSource: false)
         }
         .frame(maxWidth: .infinity, minHeight: 44)
         .contentShape(Rectangle())
