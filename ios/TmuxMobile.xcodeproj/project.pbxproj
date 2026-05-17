@@ -9,8 +9,10 @@
 /* Begin PBXBuildFile section */
 		03524DA2DF0571C31F4D629A /* ArcSwitcherModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */; };
 		0CE38A3C542F69EAED82458B /* ArcSwitcherOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEC447AC5E5EF79B24D5C309 /* ArcSwitcherOverlay.swift */; };
+		16D4C49DE8FB02DD729F639D /* FileTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 736A7CE4137A0B3D10614695 /* FileTransfer.swift */; };
 		20D09D81698211ACE8FE9FE2 /* DrawerListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E4D1C5DCFA7AE4518A7782B /* DrawerListView.swift */; };
 		2B9FD9BB8FD42982668E697D /* StateCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE03C4E4CE7EFA12E1C02231 /* StateCache.swift */; };
+		39E3FC5FDB0316C6783687ED /* SFTPTransferClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52778A36842FE7F34A56E2BA /* SFTPTransferClient.swift */; };
 		3F20BA032751F001021C09F2 /* ArcSwitcherModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F8D4D4EB032CEB8258D2277 /* ArcSwitcherModel.swift */; };
 		4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */; };
 		5034C35597A04308E8DC80C7 /* SSHClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */; };
@@ -54,7 +56,9 @@
 		40CC4FDD472C9BEC6911F07B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		42FF7F919E3A76664DDAA066 /* ScrollbackWheelOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollbackWheelOverlay.swift; sourceTree = "<group>"; };
 		51F2481F4D039725B9FA64CB /* ConnectionConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionConfig.swift; sourceTree = "<group>"; };
+		52778A36842FE7F34A56E2BA /* SFTPTransferClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPTransferClient.swift; sourceTree = "<group>"; };
 		52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSwitcherModelTests.swift; sourceTree = "<group>"; };
+		736A7CE4137A0B3D10614695 /* FileTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileTransfer.swift; sourceTree = "<group>"; };
 		7B01BA799F90D55E44237D2D /* ConnectionStatusBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionStatusBar.swift; sourceTree = "<group>"; };
 		92140B064EB32C0F41F14E99 /* TmuxMobileTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TmuxMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		96B4F92057C67958156AB28A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -114,6 +118,7 @@
 		330D046FE9D4841651184ABB /* Networking */ = {
 			isa = PBXGroup;
 			children = (
+				52778A36842FE7F34A56E2BA /* SFTPTransferClient.swift */,
 				0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */,
 				B18225E1F36775CFB8FF1603 /* SSHTmuxClient.swift */,
 				D76A015631470F92623FAA09 /* TerminalSession.swift */,
@@ -160,6 +165,7 @@
 			children = (
 				DB64071EEB54F9E99CA3A1A5 /* AppState.swift */,
 				51F2481F4D039725B9FA64CB /* ConnectionConfig.swift */,
+				736A7CE4137A0B3D10614695 /* FileTransfer.swift */,
 				2BFB2C79609803E2B4C2FCE0 /* Session.swift */,
 			);
 			path = Models;
@@ -278,9 +284,11 @@
 				BAD995CFAF27C5DAE131AFFC /* ConnectionStatusBar.swift in Sources */,
 				9396B2E50EE7A2F6455E0E84 /* ContentView.swift in Sources */,
 				20D09D81698211ACE8FE9FE2 /* DrawerListView.swift in Sources */,
+				16D4C49DE8FB02DD729F639D /* FileTransfer.swift in Sources */,
 				890E3460FEE2BB7F50BC7B4B /* InputBar.swift in Sources */,
 				B202A90D85C2DAE0E71C7D54 /* InputTextView.swift in Sources */,
 				79E8C742802138E841C0DF71 /* KeychainManager.swift in Sources */,
+				39E3FC5FDB0316C6783687ED /* SFTPTransferClient.swift in Sources */,
 				5034C35597A04308E8DC80C7 /* SSHClient.swift in Sources */,
 				A537876916A32C786D5C2199 /* SSHTmuxClient.swift in Sources */,
 				E305D0DCD7BCCD2ECC65496A /* ScrollbackWheelOverlay.swift in Sources */,

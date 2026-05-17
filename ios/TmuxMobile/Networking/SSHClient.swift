@@ -52,6 +52,23 @@ actor SSHTransport {
         connectInfo = nil
     }
 
+    /// Open a fresh SFTP channel on the live connection. Throws `SSHError.notConnected`
+    /// if the transport has no active Citadel client. Each call opens a new SSH
+    /// sub-channel; callers should reuse the returned `SFTPClient` rather than
+    /// calling this repeatedly.
+    func openSFTP() async throws -> Citadel.SFTPClient {
+        guard let client else { throw SSHError.notConnected }
+        return try await client.openSFTP()
+    }
+
+    /// Bare access to the underlying Citadel client. Returns `nil` when
+    /// disconnected. Used by `SFTPTransferClient`'s factory closure so it can
+    /// lazily call `openSFTP()` on the live connection without opening a channel
+    /// prematurely.
+    var citadelClient: Citadel.SSHClient? {
+        get async { client }
+    }
+
     var isConnected: Bool {
         client?.isConnected ?? false
     }

@@ -67,6 +67,20 @@ actor SSHTmuxClient {
         _ = try await transport.run(cmd)
     }
 
+    /// `tmux display -p -t $N '#{pane_current_path}'` — returns the cwd of
+    /// the active pane of session `$id`. Throws on tmux error; returns the
+    /// trimmed path on success. Caller handles nil / non-absolute response.
+    ///
+    /// The session id is a bare integer (e.g. `0`, `1`, `2`); tmux expects
+    /// the `$N` form as the target, which `shellSingleQuote("$\(id)")` produces
+    /// (e.g. `'$0'`).
+    func paneCurrentPath(forId id: Int) async throws -> String {
+        let cmd = Self.pathPrefix
+            + "tmux display -p -t \(shellSingleQuote("$\(id)")) '#{pane_current_path}'"
+        let raw = try await transport.run(cmd)
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     // MARK: - Parser
 
     /// Parse `tmux list-sessions -F` output into [TmuxSession].
