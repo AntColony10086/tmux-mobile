@@ -212,13 +212,16 @@ struct InputBar: View {
                 }
             )
         }
-        // Compact when empty (matches the 40pt button row height for a flat,
-        // WeChat-style look); grows up to 120pt as the user types, with
-        // internal UITextView scrolling kicking in past that.
+        // 40pt min matches the surrounding round button row (WeChat-style
+        // flat bar when empty); 120pt cap is honoured by the underlying
+        // UITextView (turns on internal scroll once content would exceed
+        // it). The actual frame height is driven by UITextView's
+        // intrinsicContentSize, so it grows line-by-line — never jumps to
+        // the max as soon as the user types a character.
         .frame(
             maxWidth: .infinity,
             minHeight: 40,
-            maxHeight: appState.inputText.isEmpty ? 40 : 120,
+            maxHeight: 120,
             alignment: .leading
         )
         .background(
