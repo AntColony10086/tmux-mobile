@@ -2,9 +2,8 @@ import SwiftUI
 
 /// Root view that owns both the session list and the live-terminal drawer.
 ///
-/// Current shape (Task 1): behavior-equivalent to the old `ListView`
-/// + `TerminalScreen` pair — ZStack with the collapsed list overlaid
-/// when no session is active. Drawer animation arrives in Task 3.
+/// Task 3: drawer expansion animation via matchedGeometryEffect, per-row
+/// offset/opacity transitions, and InputBar slide-in/out.
 struct DrawerListView: View {
     @Environment(AppState.self) private var appState
 
@@ -16,17 +15,34 @@ struct DrawerListView: View {
 
     @StateObject private var keyboard = KeyboardObserver()
 
-    var body: some View {
-        ZStack {
-            // Drawer body — terminal stack, InputBar, overlays. Always
-            // rendered so warm terminals stay alive across collapse / expand.
-            drawerBody
-                .opacity(appState.activeTerminalId == nil ? 0 : 1)
-                .allowsHitTesting(appState.activeTerminalId != nil)
+    @Namespace private var drawerNS
 
-            if appState.activeTerminalId == nil {
-                listSurface
-                    .background(Color(.systemBackground))
+    /// Index of the active session in `appState.sessions`, or `nil` if no
+    /// session is active. Drives the above/below offset logic.
+    private var activeIndex: Int? {
+        guard let id = appState.activeTerminalId else { return nil }
+        return appState.sessions.firstIndex(where: { $0.id == id })
+    }
+
+    /// Distance to push off-screen rows. One screen height is more than
+    /// enough — anything beyond the visible area will be clipped.
+    private var offscreenDistance: CGFloat {
+        UIScreen.main.bounds.height
+    }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            // List surface — always rendered; rows animate offsets when
+            // a drawer opens. When no session is active the list is the
+            // only visible content.
+            listSurface
+                .background(Color(.systemBackground))
+
+            // Drawer content (terminal + InputBar + overlays + pinned
+            // title bar). Only takes hits / receives layout when a
+            // session is active.
+            if appState.activeTerminalId != nil {
+                drawerBody
                     .transition(.opacity)
             }
         }
@@ -79,6 +95,8 @@ struct DrawerListView: View {
     private var listSurface: some View {
         VStack(spacing: 0) {
             listHeader
+                .opacity(appState.activeTerminalId == nil ? 1 : 0)
+                .offset(y: appState.activeTerminalId == nil ? 0 : -offscreenDistance)
             if let crudError {
                 errorBanner(crudError)
             }
@@ -124,35 +142,38 @@ struct DrawerListView: View {
     private var sessionList: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                ForEach(appState.sessions) { session in
-                    SessionRow(session: session, isWarm: appState.isWarm(session.id))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            appState.expandSession(session.id)
+                ForEach(Array(appState.sessions.enumerated()), id: \.element.id) { idx, session in
+                    SessionRow(
+                        session: session,
+                        isWarm: appState.isWarm(session.id),
+                        namespace: drawerNS,
+                        titleHidden: appState.activeTerminalId == session.id
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        appState.expandSession(session.id)
+                    }
+                    .contextMenu {
+                        Button { renameTarget = session } label: {
+                            Label("Rename", systemImage: "pencil")
                         }
-                        .contextMenu {
-                            Button {
-                                renameTarget = session
-                            } label: {
-                                Label("Rename", systemImage: "pencil")
-                            }
-                            if appState.isWarm(session.id) {
-                                Button {
-                                    appState.closeWarm(session.id)
-                                } label: {
-                                    Label("Close (warm)", systemImage: "powersleep")
-                                }
-                            }
-                            Button(role: .destructive) {
-                                killTarget = session
-                            } label: {
-                                Label("Kill session", systemImage: "trash")
+                        if appState.isWarm(session.id) {
+                            Button { appState.closeWarm(session.id) } label: {
+                                Label("Close (warm)", systemImage: "powersleep")
                             }
                         }
+                        Button(role: .destructive) { killTarget = session } label: {
+                            Label("Kill session", systemImage: "trash")
+                        }
+                    }
+                    .opacity(rowOpacity(at: idx))
+                    .offset(y: rowOffset(at: idx))
                     Divider()
+                        .opacity(rowOpacity(at: idx))
+                        .offset(y: rowOffset(at: idx))
                 }
             }
         }
@@ -160,6 +181,25 @@ struct DrawerListView: View {
             await appState.refreshList()
         }
         .transition(.opacity)
+    }
+
+    /// 1.0 when the row should be visible in its normal place; 0 when
+    /// the row is sliding off-screen as part of a drawer-open transition.
+    private func rowOpacity(at idx: Int) -> Double {
+        guard let activeIdx = activeIndex else { return 1 }
+        if idx == activeIdx { return 0 }   // selected row's residual content hides
+        return 0                            // every other row also hides
+    }
+
+    /// Vertical offset for a row during the drawer-open animation. Above
+    /// rows slide up by one screen-height; below rows slide down. The
+    /// selected row stays in place — its name is morphed to the top via
+    /// `matchedGeometryEffect`.
+    private func rowOffset(at idx: Int) -> CGFloat {
+        guard let activeIdx = activeIndex else { return 0 }
+        if idx < activeIdx { return -offscreenDistance }
+        if idx > activeIdx { return  offscreenDistance }
+        return 0
     }
 
     private func errorBanner(_ msg: String) -> some View {
@@ -229,9 +269,7 @@ struct DrawerListView: View {
         VStack(spacing: 0) {
             if let activeId = appState.activeTerminalId,
                let activeSession = appState.sessions.first(where: { $0.id == activeId }) {
-                drawerTitleBar(name: activeSession.name)
-            } else {
-                Color.black.frame(height: 1)
+                drawerTitleBar(session: activeSession)
             }
             Divider()
             ZStack {
@@ -250,6 +288,7 @@ struct DrawerListView: View {
             .background(Color.black)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             InputBar()
+                .transition(.move(edge: .bottom))
         }
         .padding(.bottom, keyboard.height)
         .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -262,22 +301,25 @@ struct DrawerListView: View {
         }
     }
 
-    /// 44pt centered-name bar. Tap → collapse. Drawer animation comes in Task 3.
-    /// For now this is a faithful stand-in for the old `TerminalHeader`
-    /// minus the back-arrow and Done button.
-    private func drawerTitleBar(name: String) -> some View {
-        Text(name)
-            .font(.headline)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                appState.collapseSession()
-            }
-            .background(Color(.systemBackground))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(name), tap to close session")
-            .accessibilityAddTraits(.isButton)
+    /// 44pt centered-name title bar. Whole bar is the close target — tap
+    /// → collapse. The name `Text` is the matched-geometry destination
+    /// that the selected row's name morphs into.
+    private func drawerTitleBar(session: TmuxSession) -> some View {
+        ZStack {
+            Color(.systemBackground)
+            Text(session.name)
+                .font(.headline)
+                .lineLimit(1)
+                .matchedGeometryEffect(id: session.id, in: drawerNS)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            appState.collapseSession()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(session.name), tap to close session")
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -286,12 +328,20 @@ struct DrawerListView: View {
 private struct SessionRow: View {
     let session: TmuxSession
     let isWarm: Bool
+    let namespace: Namespace.ID
+    /// When true, the row's name renders as a transparent placeholder so
+    /// the matched-geometry destination (the pinned title) is the only
+    /// visible name. The row keeps its same metrics so geometry matching
+    /// has a real source rect to read.
+    let titleHidden: Bool
 
     var body: some View {
         HStack(spacing: 12) {
             Text(session.name)
                 .font(.title3.bold())
                 .lineLimit(1)
+                .opacity(titleHidden ? 0 : 1)
+                .matchedGeometryEffect(id: session.id, in: namespace)
             if session.attached {
                 Image(systemName: "person.fill")
                     .font(.caption)
