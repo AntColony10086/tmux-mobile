@@ -122,59 +122,40 @@ struct DrawerListView: View {
     }
 
     private var sessionList: some View {
-        List {
-            ForEach(appState.sessions) { session in
-                SessionRow(session: session, isWarm: appState.isWarm(session.id))
-                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        appState.expandSession(session.id)
-                    }
-                    .contextMenu {
-                        Button {
-                            renameTarget = session
-                        } label: {
-                            Label("Rename", systemImage: "pencil")
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(appState.sessions) { session in
+                    SessionRow(session: session, isWarm: appState.isWarm(session.id))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            appState.expandSession(session.id)
                         }
-                        if appState.isWarm(session.id) {
+                        .contextMenu {
                             Button {
-                                appState.closeWarm(session.id)
+                                renameTarget = session
                             } label: {
-                                Label("Close (warm)", systemImage: "powersleep")
+                                Label("Rename", systemImage: "pencil")
+                            }
+                            if appState.isWarm(session.id) {
+                                Button {
+                                    appState.closeWarm(session.id)
+                                } label: {
+                                    Label("Close (warm)", systemImage: "powersleep")
+                                }
+                            }
+                            Button(role: .destructive) {
+                                killTarget = session
+                            } label: {
+                                Label("Kill session", systemImage: "trash")
                             }
                         }
-                        Button(role: .destructive) {
-                            killTarget = session
-                        } label: {
-                            Label("Kill session", systemImage: "trash")
-                        }
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) {
-                            killTarget = session
-                        } label: {
-                            Label("Kill", systemImage: "trash")
-                        }
-                        Button {
-                            renameTarget = session
-                        } label: {
-                            Label("Rename", systemImage: "pencil")
-                        }
-                        .tint(.blue)
-                    }
-                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        if appState.isWarm(session.id) {
-                            Button {
-                                appState.closeWarm(session.id)
-                            } label: {
-                                Label("Close warm", systemImage: "powersleep")
-                            }
-                            .tint(.orange)
-                        }
-                    }
+                    Divider()
+                }
             }
         }
-        .listStyle(.plain)
         .refreshable {
             await appState.refreshList()
         }
