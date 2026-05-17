@@ -29,8 +29,12 @@ final class TransferManager {
     }
 
     /// Enqueue an upload. `bytesTotal` is read from the local file via
-    /// `attributesOfItem(atPath:)`.
+    /// `attributesOfItem(atPath:)`. URLs from `.fileImporter` are
+    /// security-scoped, so we briefly acquire access for the stat call
+    /// (the upload itself re-acquires the scope when it runs).
     func enqueueUpload(localURL: URL, remotePath: String) {
+        let didStart = localURL.startAccessingSecurityScopedResource()
+        defer { if didStart { localURL.stopAccessingSecurityScopedResource() } }
         let total = (try? FileManager.default.attributesOfItem(atPath: localURL.path)[.size] as? NSNumber)?.uint64Value ?? 0
         var task = TransferTask(direction: .up, localURL: localURL, remotePath: remotePath, bytesTotal: total)
         task.status = .pending
@@ -115,9 +119,11 @@ final class TransferManager {
     private func updateBytes(id: UUID, sent: UInt64) {
         guard let idx = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[idx].bytesSent = sent
-        if tasks[idx].bytesTotal == 0 {
-            // For downloads where total wasn't known up front, treat
-            // bytesSent as the rolling total (progress bar will lerp).
+        // For downloads where total wasn't known up front, keep stretching
+        // bytesTotal to whatever we've seen so far. Using `< sent` (not
+        // `== 0`) prevents the progress bar from pegging at 100% after
+        // the second chunk once the first chunk set bytesTotal.
+        if tasks[idx].bytesTotal < sent {
             tasks[idx].bytesTotal = sent
         }
     }
