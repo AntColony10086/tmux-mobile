@@ -25,7 +25,7 @@ struct TransferTask: Identifiable, Equatable {
     let localURL: URL
     /// Absolute remote path — destination for upload, source for download.
     let remotePath: String
-    let bytesTotal: UInt64
+    var bytesTotal: UInt64
     var bytesSent: UInt64
     var status: TransferStatus
     let startedAt: Date

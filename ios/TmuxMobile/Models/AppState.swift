@@ -112,12 +112,46 @@ final class AppState {
     private var reconnectTask: Task<Void, Never>?
     private var started = false
 
-    private let client = SSHTmuxClient()
+    private let client: SSHTmuxClient
+
+    // MARK: - File transfer
+
+    let transfers: TransferManager
+
+    /// Per-session cwd cache: id → (path, fetchedAt). 30 s TTL.
+    private var cwdCache: [Int: (path: String, fetchedAt: Date)] = [:]
+    private static let cwdCacheTTL: TimeInterval = 30
+
+    /// Returns the active pane's working directory for `id`, using a 30 s
+    /// per-session cache to avoid redundant tmux round-trips.
+    func paneCurrentPath(forSessionId id: Int) async -> String? {
+        if let cached = cwdCache[id],
+           Date().timeIntervalSince(cached.fetchedAt) < Self.cwdCacheTTL {
+            return cached.path
+        }
+        do {
+            let p = try await client.paneCurrentPath(forId: id)
+            guard p.hasPrefix("/") else { return nil }
+            cwdCache[id] = (p, Date())
+            return p
+        } catch {
+            return nil
+        }
+    }
 
     private init() {
         var loaded = ConnectionConfig.load()
         Self.applyOneTimeKeyMigrations(into: &loaded)
         self.config = loaded
+        // Build the SSH tmux client and wire the SFTP transfer stack to it.
+        // Both share the same SSHTmuxClient (and therefore the same SSHTransport)
+        // so SFTP reuses the live Citadel SSHClient rather than opening a second
+        // connection. The factory only fires when a transfer actually starts.
+        let tmuxClient = SSHTmuxClient()
+        self.client = tmuxClient
+        let sftpFactory = tmuxClient.makeSFTPFactory()
+        let sftpClient = SFTPTransferClient(sshFactory: sftpFactory)
+        self.transfers = TransferManager(sftp: sftpClient)
         // Populate session cache from disk asynchronously after init so the
         // list shows something even before the first poll completes.
         Task { [weak self] in

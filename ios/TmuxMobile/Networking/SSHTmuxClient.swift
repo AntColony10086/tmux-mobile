@@ -1,4 +1,5 @@
 import Foundation
+import Citadel
 
 /// Direct SSH-tmux client. No daemon required. Every method runs one remote
 /// command on the user's Mac via the existing `SSHTransport`.
@@ -79,6 +80,22 @@ actor SSHTmuxClient {
             + "tmux display -p -t \(shellSingleQuote("$\(id)")) '#{pane_current_path}'"
         let raw = try await transport.run(cmd)
         return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Returns a factory closure that produces the live `Citadel.SSHClient`
+    /// from this client's own transport. Used by `AppState` to wire up
+    /// `SFTPTransferClient` without exposing `transport` directly.
+    ///
+    /// `nonisolated` because it only captures `transport` (a constant let) and
+    /// constructs a closure — it performs no actor-isolated work itself, so it
+    /// can be called from a synchronous context such as `AppState`'s init.
+    nonisolated func makeSFTPFactory() -> @Sendable () async throws -> Citadel.SSHClient {
+        return { [transport] in
+            guard let c = await transport.citadelClient else {
+                throw SSHError.notConnected
+            }
+            return c
+        }
     }
 
     // MARK: - Parser
