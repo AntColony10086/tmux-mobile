@@ -294,6 +294,9 @@ struct DrawerListView: View {
                 appState.collapseSession()
             }
             .background(Color(.systemBackground))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(name), tap to close session")
+            .accessibilityAddTraits(.isButton)
     }
 }
 
