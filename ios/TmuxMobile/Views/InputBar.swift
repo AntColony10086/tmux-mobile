@@ -171,20 +171,6 @@ struct InputBar: View {
         return cwd
     }
 
-    /// Deterministic height for the input field based on text content.
-    /// Empty → 40pt (matches button row). Each explicit newline adds one
-    /// 22pt line. Capped at 120pt; past that the UITextView scrolls
-    /// internally. Word-wrap doesn't count — see textFieldArea comment.
-    private func computedFieldHeight() -> CGFloat {
-        let txt = appState.inputText
-        if txt.isEmpty { return 40 }
-        let lineCount = max(1, txt.components(separatedBy: "\n").count)
-        let perLine: CGFloat = 22
-        let insets: CGFloat = 18
-        let est = CGFloat(lineCount) * perLine + insets
-        return min(120, max(40, est))
-    }
-
     @ViewBuilder
     private func textFieldArea(bindable: Binding<String>) -> some View {
         ZStack(alignment: .topLeading) {
@@ -200,7 +186,7 @@ struct InputBar: View {
                 cursorPosition: $cursorPosition,
                 isActive: appState.activeTerminal != nil,
                 keyboardVisible: keyboardVisible,
-                maxHeight: computedFieldHeight(),
+                maxHeight: 120,
                 onSubmit: send,
                 interceptKey: { typed in
                     // Sticky Ctrl: if armed and a single ASCII letter is
@@ -226,22 +212,20 @@ struct InputBar: View {
                 }
             )
         }
-        // Height is computed deterministically from the actual text content
-        // (number of newlines) rather than letting UITextView's
-        // intrinsicContentSize drive layout. Reason: iOS's intrinsic for
-        // UITextView varies subtly with content state in ways that caused
-        // the row to grow by a few points the moment the user typed the
-        // first character — enough to jostle the trailing button
-        // mid-icon-morph, visibly desyncing the 📎↔︎✈️ swap from its slot.
+        // UITextView's intrinsicContentSize drives the actual height,
+        // floored at 40pt inside AutoResizingTextView so single-line
+        // text — empty, "a", or a full-width unwrapped line — always
+        // sits at exactly the button-row height. The field grows only
+        // when content wraps to a second line, capping at 120pt with
+        // internal scroll past that.
         //
-        // Trade-off: word-wrap doesn't grow the field; long single-line
-        // text scrolls internally inside the UITextView once it exceeds
-        // the computed height. Acceptable for a tmux-command-input use
-        // case where the dominant pattern is short single-line commands
-        // and explicit newlines for here-doc / multi-line shell input.
-        .frame(height: computedFieldHeight())
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(nil, value: appState.inputText)
+        // The .animation here uses the SAME easeInOut(0.15) curve as
+        // the trailing button's icon morph, so the rare height change
+        // (newline added / wrap to 2 lines) runs in lockstep with the
+        // 📎↔︎✈️ swap rather than racing ahead and pushing the button
+        // mid-morph.
+        .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 120, alignment: .leading)
+        .animation(.easeInOut(duration: 0.15), value: appState.inputText)
         .background(
             RoundedRectangle(cornerRadius: 18)
                 .fill(Color(.secondarySystemBackground))

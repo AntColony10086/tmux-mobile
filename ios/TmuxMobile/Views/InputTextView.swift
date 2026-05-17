@@ -24,6 +24,11 @@ final class HiddenKeyboardInputView: UIView {
 /// HStack's flexible slot), and only its height to follow content.
 final class AutoResizingTextView: UITextView {
     var maxAutoHeight: CGFloat = 120
+    /// Floor on the reported intrinsic height. Set to the surrounding
+    /// button-row height (40pt) so single-line text never causes the
+    /// frame to grow past the buttons, eliminating the trailing-button
+    /// jostle when the user types into an empty field.
+    var minAutoHeight: CGFloat = 40
 
     override var intrinsicContentSize: CGSize {
         if isScrollEnabled {
@@ -34,7 +39,8 @@ final class AutoResizingTextView: UITextView {
             return CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric)
         }
         let needed = sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return CGSize(width: UIView.noIntrinsicMetric, height: min(needed, maxAutoHeight))
+        let clamped = min(max(minAutoHeight, needed), maxAutoHeight)
+        return CGSize(width: UIView.noIntrinsicMetric, height: clamped)
     }
 
     override var bounds: CGRect {
