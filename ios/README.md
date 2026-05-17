@@ -117,9 +117,13 @@ TmuxMobile/
 │   ├── SSHClient.swift          Citadel wrapper + shell-arg quoting
 │   └── TmuxMobileClient.swift   high-level get / history / send + JSON
 ├── Views/
-│   ├── ListView.swift           State 1: session list
-│   ├── ConversationView.swift   State 2: scrollback + auto-follow + new-lines pill
-│   ├── InputBar.swift           WeChat-style text + hold-to-talk mic + send
+│   ├── DrawerListView.swift     session list + inline drawer that expands a tapped row
+│   ├── TerminalHostView.swift   SwiftTerm bridge + PTY plumbing
+│   ├── InputBar.swift           text field + special-keys row + hold-to-talk mic + send
+│   ├── InputTextView.swift      UITextView wrapper used by InputBar
+│   ├── ArcSwitcherOverlay.swift left-edge swipe to swap warm sessions
+│   ├── ArcSwitcherModel.swift   state for the arc switcher
+│   ├── ScrollbackWheelOverlay.swift right-edge swipe to scroll the terminal
 │   ├── SettingsView.swift       host/port/user/password + speech locale + test
 │   └── ConnectionStatusBar.swift offline banner
 ├── Voice/

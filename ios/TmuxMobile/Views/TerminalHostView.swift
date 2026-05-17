@@ -20,7 +20,7 @@ private final class NoFocusTerminalView: TerminalView {
 /// forward as SIGWINCH-equivalent resize messages over SSH.
 ///
 /// Scrollback gesture handling lives in ScrollbackWheelOverlay at the
-/// TerminalScreen level. TerminalHostView only handles the SwiftTerm
+/// DrawerListView level. TerminalHostView only handles the SwiftTerm
 /// view lifecycle and PTY plumbing.
 struct TerminalHostView: UIViewRepresentable {
     let session: TerminalSession
