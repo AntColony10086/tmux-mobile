@@ -306,21 +306,19 @@ struct DrawerListView: View {
     /// → collapse. The name `Text` is the matched-geometry destination
     /// that the selected row's name morphs into.
     private func drawerTitleBar(session: TmuxSession) -> some View {
-        ZStack {
-            Color(.systemBackground)
-            Text(session.name)
-                .font(.headline)
-                .lineLimit(1)
-                .matchedGeometryEffect(id: session.id, in: drawerNS, isSource: false)
-        }
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            appState.collapseSession()
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(session.name), tap to close session")
-        .accessibilityAddTraits(.isButton)
+        Text(session.name)
+            .font(.headline)
+            .lineLimit(1)
+            .matchedGeometryEffect(id: session.id, in: drawerNS, isSource: false)
+            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+            .background(Color(.systemBackground))
+            .contentShape(Rectangle())
+            .onTapGesture {
+                appState.collapseSession()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(session.name), tap to close session")
+            .accessibilityAddTraits(.isButton)
     }
 }
 
