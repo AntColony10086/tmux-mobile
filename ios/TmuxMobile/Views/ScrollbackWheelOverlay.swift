@@ -1,21 +1,20 @@
 import SwiftUI
 import UIKit
 
-/// Right-edge hold-to-scroll for tmux scrollback. Touch lands near the
-/// right edge and a background loop fires scroll-line commands while
-/// the finger is held away from the anchor: above anchor = scroll up
-/// (older), below = scroll down (newer). Speed is tiered by distance
-/// from anchor; a dead zone around the anchor lets the user pause
-/// scrolling without lifting.
+/// Right-edge hold-to-scroll for tmux scrollback. Finger drag distance
+/// from the touch-down point maps continuously to scroll speed (lines/sec):
 ///
-/// Copy-mode entry uses `S-PageUp`, which jumps the viewport half a
-/// page up — undesirable on every gesture, so the entry state lives on
-/// `appState.inScrollback` and persists across gestures. It's cleared
-/// only when composed input is sent (which usually exits copy-mode) or
-/// warm sessions are torn down.
+/// - |dy| < deadZone → paused (lets the user hold without scrolling)
+/// - dy just past deadZone → minLinesPerSecond
+/// - |dy| ≥ maxDistance → maxLinesPerSecond
+/// - linear interpolation in between
 ///
-/// No visual is rendered — haptic taps per scroll line are the only
-/// feedback.
+/// Sign of dy picks direction (negative = up = older, positive = down = newer).
+///
+/// While dragging, a vertical ruler renders ~36pt inside the right edge,
+/// centered on the touch-down point: dead-zone band, reference ticks at
+/// ±100 and ±maxDistance, a thumb that tracks the finger (clamped to the
+/// visible range), and a small speed badge next to the thumb.
 struct ScrollbackWheelOverlay: View {
     @Environment(AppState.self) private var appState
 
@@ -23,12 +22,18 @@ struct ScrollbackWheelOverlay: View {
     static let edgeWidth: CGFloat = 24
     /// |dy| below this is the dead zone — no scrolling.
     static let deadZone: CGFloat = 15
-    /// |dy| at or above this scrolls at `fastInterval` instead of `slowInterval`.
-    static let fastZone: CGFloat = 80
-    /// Inter-tick delay when finger is in the slow zone (~8 lines/sec).
-    static let slowInterval: TimeInterval = 0.125
-    /// Inter-tick delay when finger is in the fast zone (~25 lines/sec).
-    static let fastInterval: TimeInterval = 0.04
+    /// Distance from anchor at which scroll speed reaches its maximum.
+    /// Beyond this, speed is clamped to `maxLinesPerSecond`.
+    static let maxDistance: CGFloat = 200
+    /// Slowest scroll rate (just past the dead zone).
+    static let minLinesPerSecond: Double = 3
+    /// Fastest scroll rate (at or beyond `maxDistance`).
+    static let maxLinesPerSecond: Double = 50
+    /// Hard floor on the sleep interval — guards against runaway loops
+    /// if the speed math underflows.
+    static let minInterval: TimeInterval = 0.020
+    /// Horizontal inset from the right edge for the ruler track.
+    static let rulerInset: CGFloat = 36
 
     @State private var anchor: CGPoint? = nil
     @State private var fingerDy: CGFloat = 0
@@ -37,19 +42,88 @@ struct ScrollbackWheelOverlay: View {
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
     var body: some View {
-        GeometryReader { _ in
-            Color.clear
+        GeometryReader { geo in
+            ZStack {
+                if let anchor {
+                    ruler(anchor: anchor, screenWidth: geo.size.width)
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .overlay(alignment: .trailing) {
+                Color.clear
+                    .frame(width: Self.edgeWidth)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                            .onChanged { value in handleChange(value) }
+                            .onEnded { _ in handleEnd() }
+                    )
+            }
         }
-        .overlay(alignment: .trailing) {
-            Color.clear
-                .frame(width: Self.edgeWidth)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                        .onChanged { value in handleChange(value) }
-                        .onEnded { _ in handleEnd() }
-                )
+        .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private func ruler(anchor: CGPoint, screenWidth: CGFloat) -> some View {
+        let absDy = abs(fingerDy)
+        let lps = linesPerSecond(absDy: absDy)
+        let inDead = absDy < Self.deadZone
+        let clampedDy = max(-Self.maxDistance, min(Self.maxDistance, fingerDy))
+        let rulerX = screenWidth - Self.rulerInset
+        let thumbColor: Color = {
+            if inDead { return .gray }
+            if lps > 30 { return .red }
+            if lps > 12 { return .orange }
+            return .accentColor
+        }()
+        let direction = inDead ? "·" : (fingerDy < 0 ? "↑" : "↓")
+
+        Group {
+            Capsule()
+                .fill(Color.gray.opacity(0.25))
+                .frame(width: 3, height: Self.maxDistance * 2)
+                .position(x: rulerX, y: anchor.y)
+
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Color.gray.opacity(0.35))
+                .frame(width: 14, height: Self.deadZone * 2)
+                .position(x: rulerX, y: anchor.y)
+
+            ForEach([-Self.maxDistance, -100, -Self.deadZone, Self.deadZone, 100, Self.maxDistance], id: \.self) { tick in
+                Rectangle()
+                    .fill(Color.gray.opacity(0.55))
+                    .frame(width: 12, height: 1)
+                    .position(x: rulerX, y: anchor.y + tick)
+            }
+
+            Capsule()
+                .fill(thumbColor)
+                .frame(width: 22, height: 6)
+                .position(x: rulerX, y: anchor.y + clampedDy)
+
+            HStack(spacing: 4) {
+                Text(direction)
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                Text("\(Int(lps.rounded()))/s")
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Color.black.opacity(0.7))
+            )
+            .position(x: rulerX - 42, y: anchor.y + clampedDy)
         }
+    }
+
+    private func linesPerSecond(absDy: CGFloat) -> Double {
+        guard absDy >= Self.deadZone else { return 0 }
+        let span = Self.maxDistance - Self.deadZone
+        let t = min(1.0, Double((absDy - Self.deadZone) / span))
+        return Self.minLinesPerSecond + (Self.maxLinesPerSecond - Self.minLinesPerSecond) * t
     }
 
     private func handleChange(_ value: DragGesture.Value) {
@@ -75,19 +149,18 @@ struct ScrollbackWheelOverlay: View {
         scrollTask = Task { @MainActor in
             while !Task.isCancelled {
                 let dy = fingerDy
-                let absDy = abs(dy)
-                guard absDy >= Self.deadZone else {
+                let lps = linesPerSecond(absDy: abs(dy))
+                guard lps > 0 else {
                     try? await Task.sleep(for: .milliseconds(50))
                     continue
                 }
-                let interval = absDy < Self.fastZone ? Self.slowInterval : Self.fastInterval
+                let interval = max(Self.minInterval, 1.0 / lps)
                 let goingUp = dy < 0
                 if !appState.inScrollback {
                     appState.activeTerminal?.sendEnterScrollback()
                     appState.inScrollback = true
                     haptic.impactOccurred()
                     if goingUp {
-                        // S-PageUp's half-page jump is the first up tick.
                         try? await Task.sleep(for: .seconds(interval))
                         continue
                     }
