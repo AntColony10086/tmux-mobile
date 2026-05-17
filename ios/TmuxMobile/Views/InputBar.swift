@@ -111,6 +111,29 @@ struct InputBar: View {
             Button("Browse server") { showServerBrowser = true }
             Button("Cancel", role: .cancel) { }
         }
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: true
+        ) { result in
+            handleFilePick(result)
+        }
+    }
+
+    private func handleFilePick(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result else { return }
+        guard let sessionId = appState.activeTerminalId else { return }
+        Task {
+            guard let cwd = await appState.paneCurrentPath(forSessionId: sessionId) else {
+                return  // silently bail; future enhancement: surface as toast
+            }
+            for url in urls {
+                let remotePath = cwd.hasSuffix("/")
+                    ? "\(cwd)\(url.lastPathComponent)"
+                    : "\(cwd)/\(url.lastPathComponent)"
+                appState.transfers.enqueueUpload(localURL: url, remotePath: remotePath)
+            }
+        }
     }
 
     @ViewBuilder
