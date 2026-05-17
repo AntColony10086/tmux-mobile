@@ -309,7 +309,7 @@ struct DrawerListView: View {
         Text(session.name)
             .font(.headline)
             .lineLimit(1)
-            .matchedGeometryEffect(id: session.id, in: drawerNS, isSource: false)
+            .matchedGeometryEffect(id: session.id, in: drawerNS)
             .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
             .background(Color(.systemBackground))
             .contentShape(Rectangle())
@@ -328,19 +328,21 @@ private struct SessionRow: View {
     let session: TmuxSession
     let isWarm: Bool
     let namespace: Namespace.ID
-    /// When true, the row's name renders as a transparent placeholder so
-    /// the matched-geometry destination (the pinned title) is the only
-    /// visible name. The row keeps its same metrics so geometry matching
-    /// has a real source rect to read.
+    /// When true, the row omits its name `Text` entirely so the pinned
+    /// title bar's `Text` (the matched-geometry counterpart) can take over.
+    /// matchedGeometryEffect needs the two views to NOT coexist — it
+    /// animates the morph between view-tree states. The whole row is at
+    /// opacity 0 when titleHidden is true, so the reflow is invisible.
     let titleHidden: Bool
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(session.name)
-                .font(.title3.bold())
-                .lineLimit(1)
-                .opacity(titleHidden ? 0 : 1)
-                .matchedGeometryEffect(id: session.id, in: namespace)
+            if !titleHidden {
+                Text(session.name)
+                    .font(.title3.bold())
+                    .lineLimit(1)
+                    .matchedGeometryEffect(id: session.id, in: namespace)
+            }
             if session.attached {
                 Image(systemName: "person.fill")
                     .font(.caption)
