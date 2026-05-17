@@ -284,7 +284,7 @@ private struct SessionRow: View {
 }
 
 /// Modal sheet for entering a session name (used by both create and rename).
-struct NameInputSheet: View {
+fileprivate struct NameInputSheet: View {
     let title: String
     let initial: String
     let actionLabel: String

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Root view: hosts the always-visible ListView, which itself accordions
-/// open to show a live terminal inline. The InputBar is gone — keyboard
-/// input now goes straight into the terminal.
+/// Root view: hosts the always-visible DrawerListView, which itself
+/// expands a tapped row into an inline live terminal. The InputBar is
+/// part of the drawer body and only appears when a session is open.
 struct ContentView: View {
     @Environment(AppState.self) private var appState
 
@@ -13,7 +13,7 @@ struct ContentView: View {
 
             VStack(spacing: 0) {
                 ConnectionStatusBar()
-                ListView()
+                DrawerListView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }

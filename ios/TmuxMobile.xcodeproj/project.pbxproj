@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		03524DA2DF0571C31F4D629A /* ArcSwitcherModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */; };
 		0CE38A3C542F69EAED82458B /* ArcSwitcherOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEC447AC5E5EF79B24D5C309 /* ArcSwitcherOverlay.swift */; };
+		20D09D81698211ACE8FE9FE2 /* DrawerListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E4D1C5DCFA7AE4518A7782B /* DrawerListView.swift */; };
 		2B9FD9BB8FD42982668E697D /* StateCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE03C4E4CE7EFA12E1C02231 /* StateCache.swift */; };
 		3F20BA032751F001021C09F2 /* ArcSwitcherModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F8D4D4EB032CEB8258D2277 /* ArcSwitcherModel.swift */; };
 		4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */; };
@@ -48,6 +49,7 @@
 
 /* Begin PBXFileReference section */
 		0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHClient.swift; sourceTree = "<group>"; };
+		0E4D1C5DCFA7AE4518A7782B /* DrawerListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerListView.swift; sourceTree = "<group>"; };
 		0F8D4D4EB032CEB8258D2277 /* ArcSwitcherModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSwitcherModel.swift; sourceTree = "<group>"; };
 		17C7275396DE61D1774AF1C3 /* TmuxMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxMobileApp.swift; sourceTree = "<group>"; };
 		1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizer.swift; sourceTree = "<group>"; };
@@ -96,6 +98,7 @@
 				0F8D4D4EB032CEB8258D2277 /* ArcSwitcherModel.swift */,
 				FEC447AC5E5EF79B24D5C309 /* ArcSwitcherOverlay.swift */,
 				7B01BA799F90D55E44237D2D /* ConnectionStatusBar.swift */,
+				0E4D1C5DCFA7AE4518A7782B /* DrawerListView.swift */,
 				CE513ABBF97DF82DB64AC4AE /* InputBar.swift */,
 				D6343CB4871812834594D79A /* InputTextView.swift */,
 				5E974272C8C1DFAFFAEBCC1D /* ListView.swift */,
@@ -283,6 +286,7 @@
 				572F945DD5878C610B9B4AE0 /* ConnectionConfig.swift in Sources */,
 				BAD995CFAF27C5DAE131AFFC /* ConnectionStatusBar.swift in Sources */,
 				9396B2E50EE7A2F6455E0E84 /* ContentView.swift in Sources */,
+				20D09D81698211ACE8FE9FE2 /* DrawerListView.swift in Sources */,
 				890E3460FEE2BB7F50BC7B4B /* InputBar.swift in Sources */,
 				B202A90D85C2DAE0E71C7D54 /* InputTextView.swift in Sources */,
 				79E8C742802138E841C0DF71 /* KeychainManager.swift in Sources */,
