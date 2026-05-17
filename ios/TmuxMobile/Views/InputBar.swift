@@ -55,9 +55,9 @@ struct InputBar: View {
     @State private var cursorPosition: Int = 0
     @State private var keyboardVisible: Bool = false
 
-    private var canSend: Bool {
-        appState.activeTerminal != nil && !appState.inputText.isEmpty
-    }
+    @State private var showFileImporter: Bool = false
+    @State private var showTransferMenu: Bool = false
+    @State private var showServerBrowser: Bool = false
 
     var body: some View {
         @Bindable var bindableAppState = appState
@@ -86,7 +86,13 @@ struct InputBar: View {
                     onCancel: { speech.cancel() }
                 )
 
-                SendButton(enabled: canSend, action: send)
+                TrailingActionButton(
+                    mode: appState.inputText.isEmpty ? .file : .send,
+                    enabled: appState.activeTerminal != nil,
+                    onSend: send,
+                    onUploadTap: { showFileImporter = true },
+                    onShowMenu: { showTransferMenu = true }
+                )
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -98,6 +104,11 @@ struct InputBar: View {
         .background(
             Color(.systemBackground).ignoresSafeArea(edges: .bottom)
         )
+        .confirmationDialog("File transfer", isPresented: $showTransferMenu, titleVisibility: .hidden) {
+            Button("Upload from device") { showFileImporter = true }
+            Button("Browse server") { showServerBrowser = true }
+            Button("Cancel", role: .cancel) { }
+        }
     }
 
     @ViewBuilder
@@ -320,20 +331,42 @@ private struct MicButton: View {
     }
 }
 
-private struct SendButton: View {
+/// Trailing action button. Two visual modes driven by whether the
+/// input field has any text:
+/// - Empty: paperclip icon. Tap → file picker (upload). Long-press →
+///   menu with upload + server-browse options.
+/// - Non-empty: paperplane.fill icon. Tap → send the typed text.
+private struct TrailingActionButton: View {
+    let mode: Mode
     let enabled: Bool
-    let action: () -> Void
+    let onSend: () -> Void
+    let onUploadTap: () -> Void
+    let onShowMenu: () -> Void
+
+    enum Mode { case send, file }
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "paperplane.fill")
+        Button {
+            switch mode {
+            case .send: onSend()
+            case .file: onUploadTap()
+            }
+        } label: {
+            Image(systemName: mode == .send ? "paperplane.fill" : "paperclip")
                 .font(.system(size: 20))
                 .foregroundStyle(.white)
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(enabled ? Color.accentColor : Color.gray.opacity(0.35)))
+                .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .accessibilityLabel("Send")
+        .accessibilityLabel(mode == .send ? "Send" : "Attach file")
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.4)
+                .onEnded { _ in
+                    if mode == .file, enabled { onShowMenu() }
+                }
+        )
     }
 }
