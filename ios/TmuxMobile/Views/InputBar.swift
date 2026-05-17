@@ -44,7 +44,9 @@ final class KeyboardObserver: ObservableObject {
 ///   - Optional voice strip (only while recording)
 ///   - Horizontal scroll of user-configurable special keys (Esc, Tab, Ctrl,
 ///     arrows, ⌃C, ⌃D, ⌃Z, etc.), sent as raw bytes to the active PTY.
-///   - Bottom row: [keyboard toggle] [InputTextView] [Mic] [Send]
+///   - Bottom row: [keyboard toggle] [InputTextView] [Mic] [Attach/Send]
+///     where the trailing button morphs between 📎 (when inputText is empty,
+///     tap = file picker, long-press = transfer menu) and ✈️ (send text).
 ///
 /// The text view is always first responder when a terminal is active, so
 /// the caret stays visible and the user can tap to position it. The
@@ -337,16 +339,25 @@ private struct MicButton: View {
 ///   menu with upload + server-browse options.
 /// - Non-empty: paperplane.fill icon. Tap → send the typed text.
 private struct TrailingActionButton: View {
+    enum Mode { case send, file }
+
     let mode: Mode
     let enabled: Bool
     let onSend: () -> Void
     let onUploadTap: () -> Void
     let onShowMenu: () -> Void
 
-    enum Mode { case send, file }
+    /// Set when a long-press has fired; the subsequent touch-up's tap
+    /// action checks this and bails so the menu and the file picker
+    /// don't both open from one long hold.
+    @State private var longPressFired: Bool = false
 
     var body: some View {
         Button {
+            if longPressFired {
+                longPressFired = false
+                return
+            }
             switch mode {
             case .send: onSend()
             case .file: onUploadTap()
@@ -358,6 +369,7 @@ private struct TrailingActionButton: View {
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(enabled ? Color.accentColor : Color.gray.opacity(0.35)))
                 .contentTransition(.symbolEffect(.replace))
+                .animation(.easeInOut(duration: 0.15), value: mode)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -365,7 +377,10 @@ private struct TrailingActionButton: View {
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.4)
                 .onEnded { _ in
-                    if mode == .file, enabled { onShowMenu() }
+                    if mode == .file, enabled {
+                        longPressFired = true
+                        onShowMenu()
+                    }
                 }
         )
     }
