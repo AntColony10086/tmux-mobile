@@ -272,6 +272,10 @@ struct DrawerListView: View {
                let activeSession = appState.sessions.first(where: { $0.id == activeId }) {
                 drawerTitleBar(session: activeSession)
             }
+            if appState.transfers.activeCount > 0 {
+                TransferProgressOverlay()
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
             Divider()
             ZStack {
                 ForEach(appState.warmOrder, id: \.self) { id in
