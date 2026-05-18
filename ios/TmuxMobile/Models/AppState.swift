@@ -573,12 +573,6 @@ final class AppState {
         activeKey = nil
     }
 
-    /// Hide the terminal foreground (return to list). The active session
-    /// stays warm in the pool — re-entering is instant.
-    func collapseSession() {
-        activeKey = nil
-    }
-
     /// Toggle the sticky Ctrl modifier. Highlights the Ctrl button in the
     /// InputBar; the next character typed in the text view is intercepted
     /// and sent as Ctrl+letter.
@@ -612,12 +606,6 @@ final class AppState {
         if activeKey == key {
             activeKey = nil
         }
-    }
-
-    /// Switch the foreground to another session — instant if it's already
-    /// warm, otherwise reattach.
-    func switchTo(_ newId: Int) {
-        expandSession(newId)
     }
 
     /// True iff a tmux session has a live warm PTY attached.

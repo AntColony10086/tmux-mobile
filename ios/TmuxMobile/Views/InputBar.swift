@@ -175,6 +175,7 @@ struct InputBar: View {
             }
             lastTranscriptCount = newCount
         }
+        .disabled(appState.arcPreviewKey != nil)
     }
 
     private func handleFilePick(_ result: Result<[URL], Error>) {
