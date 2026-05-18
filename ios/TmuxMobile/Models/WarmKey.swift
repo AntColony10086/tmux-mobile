@@ -7,7 +7,7 @@ import Foundation
 /// Replaces the bare `Int` session id that earlier code used everywhere as
 /// "the active session". Letting both kinds coexist in the same dictionary
 /// keys and same active-slot avoids parallel state.
-enum WarmKey: Hashable {
+enum WarmKey: Hashable, Sendable {
     case tmux(Int)
     case direct(UUID)
 

@@ -79,4 +79,21 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(decoded.host, "x")
         XCTAssertEqual(decoded.port, 22)
     }
+
+    // MARK: - TerminalMode
+
+    func testTerminalModeTmuxAttachEqualityBySessionId() {
+        XCTAssertEqual(TerminalMode.tmuxAttach(sessionId: 3), TerminalMode.tmuxAttach(sessionId: 3))
+        XCTAssertNotEqual(TerminalMode.tmuxAttach(sessionId: 3), TerminalMode.tmuxAttach(sessionId: 4))
+    }
+
+    func testTerminalModeDirectShellEqualityByCwd() {
+        XCTAssertEqual(TerminalMode.directShell(initialCwd: nil), TerminalMode.directShell(initialCwd: nil))
+        XCTAssertEqual(TerminalMode.directShell(initialCwd: "/tmp"), TerminalMode.directShell(initialCwd: "/tmp"))
+        XCTAssertNotEqual(TerminalMode.directShell(initialCwd: nil), TerminalMode.directShell(initialCwd: "/tmp"))
+    }
+
+    func testTerminalModeTmuxAndDirectAreNeverEqual() {
+        XCTAssertNotEqual(TerminalMode.tmuxAttach(sessionId: 0), TerminalMode.directShell(initialCwd: nil))
+    }
 }

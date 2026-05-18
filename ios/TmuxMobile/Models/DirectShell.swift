@@ -7,7 +7,7 @@ import Foundation
 ///
 /// Intentionally NOT `Codable` — direct shells do not persist across app
 /// launches (per spec § 3 + 9).
-struct DirectShell: Identifiable, Hashable {
+struct DirectShell: Identifiable, Hashable, Sendable {
     let id: UUID
     var name: String
     var initialCwd: String?
