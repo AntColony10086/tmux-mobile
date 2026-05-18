@@ -56,6 +56,12 @@ struct InputBar: View {
     @State private var speech = SpeechRecognizer()
     @State private var cursorPosition: Int = 0
     @State private var keyboardVisible: Bool = false
+    /// Length of the last seen speech transcript. Used to fire a light
+    /// haptic exactly when the transcript GROWS (i.e. a new character /
+    /// word was recognised) — not on shrinkage (mid-recognition revisions
+    /// or the `""` reset that `speech.start()` does at the top of a new
+    /// session).
+    @State private var lastTranscriptCount: Int = 0
 
     @State private var showFileImporter: Bool = false
     @State private var showTransferMenu: Bool = false
@@ -106,8 +112,14 @@ struct InputBar: View {
                     mode: appState.inputText.isEmpty ? .file : .send,
                     enabled: appState.activeTerminal != nil,
                     onSend: send,
-                    onUploadTap: { showFileImporter = true },
-                    onShowMenu: { showTransferMenu = true }
+                    onUploadTap: {
+                        Haptics.tap()
+                        showFileImporter = true
+                    },
+                    onShowMenu: {
+                        Haptics.commit()
+                        showTransferMenu = true
+                    }
                 )
             }
             .padding(.horizontal, 12)
@@ -150,6 +162,18 @@ struct InputBar: View {
                 Label("Save \(idURL.url.lastPathComponent)", systemImage: "square.and.arrow.up")
                     .padding()
             }
+        }
+        .onChange(of: speech.transcript) { _, newValue in
+            let newCount = newValue.count
+            if newCount > lastTranscriptCount {
+                // Recognised a new character (or more). Fire a light
+                // tactile tick so the user feels the recognition catching
+                // up with their voice in real time. Tap (not soft) so it's
+                // actually noticeable on iPhone over the surrounding hand
+                // tension of holding the mic button.
+                Haptics.tap()
+            }
+            lastTranscriptCount = newCount
         }
     }
 
@@ -269,6 +293,7 @@ struct InputBar: View {
     private func backspaceInputText() {
         let pos = max(0, min(cursorPosition, (appState.inputText as NSString).length))
         guard pos > 0 else { return }
+        Haptics.soft()
         let ns = appState.inputText as NSString
         let before = ns.substring(to: pos)
         let after = ns.substring(from: pos)
@@ -298,6 +323,7 @@ struct InputBar: View {
 
     private var keyboardToggleButton: some View {
         Button {
+            Haptics.tap()
             keyboardVisible.toggle()
         } label: {
             Image(systemName: keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard")
@@ -317,6 +343,7 @@ struct InputBar: View {
     /// everything off-screen. Tapping again collapses.
     private var expandToggleButton: some View {
         Button {
+            Haptics.tap()
             isExpanded.toggle()
         } label: {
             Image(systemName: isExpanded
@@ -350,6 +377,7 @@ struct InputBar: View {
     private func specialKey(_ key: CustomKey) -> some View {
         let armed = key.isCtrlModifier && appState.ctrlArmed
         return Button {
+            Haptics.tap()
             if key.isCtrlModifier {
                 appState.toggleCtrl()
             } else {
@@ -407,6 +435,7 @@ struct InputBar: View {
     }
 
     private func send() {
+        Haptics.commit()
         appState.sendInputToActiveTerminal()
         cursorPosition = 0
     }
@@ -436,6 +465,7 @@ private struct MicButton: View {
                         case .second(true, _):
                             if !isPressed && enabled {
                                 isPressed = true
+                                Haptics.commit()
                                 onStart()
                             }
                         default:
@@ -444,6 +474,7 @@ private struct MicButton: View {
                     }
                     .onEnded { _ in
                         if isPressed {
+                            Haptics.commit()
                             onEnd()
                             isPressed = false
                         }

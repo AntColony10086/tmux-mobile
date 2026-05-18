@@ -111,6 +111,7 @@ struct DrawerListView: View {
                 .font(.largeTitle.bold())
             Spacer()
             Button {
+                Haptics.tap()
                 showCreateSheet = true
             } label: {
                 Image(systemName: "plus.circle.fill")
@@ -119,6 +120,7 @@ struct DrawerListView: View {
             .accessibilityLabel("New session")
             .disabled(!appState.connection.isOnline)
             Button {
+                Haptics.tap()
                 appState.showSettings = true
             } label: {
                 Image(systemName: "gearshape")
@@ -155,6 +157,7 @@ struct DrawerListView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture {
+                        Haptics.commit()
                         appState.expandSession(session.id)
                     }
                     .contextMenu {
@@ -227,11 +230,13 @@ struct DrawerListView: View {
                 .padding(.horizontal, 32)
             if !appState.config.isUsable {
                 Button("Open Settings") {
+                    Haptics.tap()
                     appState.showSettings = true
                 }
                 .buttonStyle(.borderedProminent)
             } else if case .connected = appState.connection {
                 Button {
+                    Haptics.tap()
                     showCreateSheet = true
                 } label: {
                     Label("Create your first session", systemImage: "plus.circle")
@@ -318,6 +323,7 @@ struct DrawerListView: View {
             .background(Color(.systemBackground))
             .contentShape(Rectangle())
             .onTapGesture {
+                Haptics.commit()
                 appState.collapseSession()
             }
             .accessibilityElement(children: .ignore)
