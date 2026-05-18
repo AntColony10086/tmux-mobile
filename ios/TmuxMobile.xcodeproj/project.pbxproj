@@ -17,6 +17,7 @@
 		35E9CB0700482F555248BEC6 /* ServerFileBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AA7ACB762EE7ED578E97CA8 /* ServerFileBrowser.swift */; };
 		39E3FC5FDB0316C6783687ED /* SFTPTransferClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52778A36842FE7F34A56E2BA /* SFTPTransferClient.swift */; };
 		3F20BA032751F001021C09F2 /* ArcSwitcherModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F8D4D4EB032CEB8258D2277 /* ArcSwitcherModel.swift */; };
+		4157258EE3088D025AF0DF26 /* AppStatePopupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DD9CA197E9537D042429529 /* AppStatePopupTests.swift */; };
 		437693D33799B31C003CD984 /* TransferManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3730D4711CC58E0F2040BECB /* TransferManager.swift */; };
 		4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */; };
 		5034C35597A04308E8DC80C7 /* SSHClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */; };
@@ -64,6 +65,7 @@
 		17C7275396DE61D1774AF1C3 /* TmuxMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxMobileApp.swift; sourceTree = "<group>"; };
 		1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizer.swift; sourceTree = "<group>"; };
 		2BFB2C79609803E2B4C2FCE0 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
+		2DD9CA197E9537D042429529 /* AppStatePopupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStatePopupTests.swift; sourceTree = "<group>"; };
 		3730D4711CC58E0F2040BECB /* TransferManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferManager.swift; sourceTree = "<group>"; };
 		3CA7AAA65138157643978D50 /* DirectShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectShell.swift; sourceTree = "<group>"; };
 		40CC4FDD472C9BEC6911F07B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -168,6 +170,7 @@
 			isa = PBXGroup;
 			children = (
 				7724DCD7A35100337001E223 /* AppStateActivationTests.swift */,
+				2DD9CA197E9537D042429529 /* AppStatePopupTests.swift */,
 				52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */,
 				87518DE79353B27FE7AD9AF1 /* DirectShellTests.swift */,
 				CE4CEB4A503D2DCC2C51127A /* ModelTests.swift */,
@@ -344,6 +347,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5495A9DEAF3F9B15B528A1F2 /* AppStateActivationTests.swift in Sources */,
+				4157258EE3088D025AF0DF26 /* AppStatePopupTests.swift in Sources */,
 				03524DA2DF0571C31F4D629A /* ArcSwitcherModelTests.swift in Sources */,
 				99E96F12013B67232841C98A /* DirectShellTests.swift in Sources */,
 				8F965C3916EDF0C78740D6B4 /* ModelTests.swift in Sources */,

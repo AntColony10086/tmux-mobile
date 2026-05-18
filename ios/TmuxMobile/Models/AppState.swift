@@ -120,6 +120,20 @@ final class AppState {
     /// persisted across app launches, per spec § 3 + 9).
     var directShells: [DirectShell] = []
 
+    /// Currently-open temporary SSH terminal popup, if any. Always
+    /// direct-shell mode. Bound to a single tmux session — closes
+    /// automatically when that session is no longer active. Spec § 4.
+    var popupTerminal: TerminalSession? = nil
+
+    /// Which tmux session id the popup is currently bound to. Used by
+    /// auto-close paths. Nil iff popupTerminal is nil.
+    var popupActiveForTmuxId: Int? = nil
+
+    /// Non-nil during a right-edge arc switcher drag — the key that
+    /// the finger is currently focused on. The drawer renders
+    /// `arcPreviewKey ?? activeKey`. Spec § 5.5.
+    var arcPreviewKey: WarmKey? = nil
+
     // MARK: - Tasks
 
     private var reconnectTask: Task<Void, Never>?
@@ -392,6 +406,36 @@ final class AppState {
         directShells.removeAll { $0.id == id }
     }
 
+    // MARK: - Popup terminal
+
+    /// Open a temporary direct-shell popup over the current tmux
+    /// session. Reads `pane_current_path` so the shell lands in the
+    /// same directory. No-op if active is not a tmux session, or if
+    /// a popup is already open.
+    func openPopupFromCurrentTmux() async {
+        guard let tmuxId = activeKey?.tmuxSessionId else { return }
+        guard popupTerminal == nil else { return }
+
+        let path = await paneCurrentPath(forSessionId: tmuxId)
+        let session = TerminalSession(
+            mode: .directShell(initialCwd: path),
+            config: config,
+            password: currentPassword()
+        )
+        session.onClose = { [weak self] _ in
+            self?.closePopup()
+        }
+        popupTerminal = session
+        popupActiveForTmuxId = tmuxId
+    }
+
+    /// Tear down the popup. Idempotent.
+    func closePopup() {
+        popupTerminal?.close()
+        popupTerminal = nil
+        popupActiveForTmuxId = nil
+    }
+
     // MARK: - Input bar
 
     /// Send the composed `inputText` into the active terminal's PTY.
@@ -497,6 +541,9 @@ final class AppState {
             guard let self else { return }
             self.warmTerminals.removeValue(forKey: key)
             self.activationOrder.removeAll { $0 == key }
+            if let tmuxId = key.tmuxSessionId, self.popupActiveForTmuxId == tmuxId {
+                self.closePopup()
+            }
             if self.activeKey == key {
                 self.activeKey = nil
             }
@@ -510,12 +557,19 @@ final class AppState {
     /// shows the "activate first" hint).
     func enter(_ key: WarmKey) {
         guard warmTerminals[key] != nil else { return }
+        // Auto-close popup if we're switching away from its tmux host.
+        if let tmuxId = popupActiveForTmuxId, key.tmuxSessionId != tmuxId {
+            closePopup()
+        }
         activeKey = key
         touchLRU(key)
     }
 
     /// Hide the active session (return to list). Warm pool untouched.
     func collapseToList() {
+        if popupTerminal != nil {
+            closePopup()
+        }
         activeKey = nil
     }
 
@@ -552,6 +606,9 @@ final class AppState {
         t.close()
         warmTerminals.removeValue(forKey: key)
         activationOrder.removeAll { $0 == key }
+        if let tmuxId = key.tmuxSessionId, popupActiveForTmuxId == tmuxId {
+            closePopup()
+        }
         if activeKey == key {
             activeKey = nil
         }
@@ -587,6 +644,7 @@ final class AppState {
     }
 
     private func tearDownAllWarm() {
+        closePopup()
         for (_, t) in warmTerminals { t.close() }
         warmTerminals.removeAll()
         activationOrder.removeAll()
