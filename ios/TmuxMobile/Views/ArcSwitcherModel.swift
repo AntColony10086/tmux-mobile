@@ -40,14 +40,19 @@ struct ArcSwitcherModel {
 
     // MARK: State
 
-    let sessions: [TmuxSession]
-    /// Index (into `sessions`) of whichever session was active at drag start.
+    /// Activated keys, in the stable order shown by the arc. Each key
+    /// corresponds to a warm TerminalSession.
+    let keys: [WarmKey]
+    /// Names shown next to each key, in parallel with `keys`.
+    let names: [String]
+    /// Index (into `keys`) of whichever key was active at drag start.
     /// The float focus offset is computed relative to this.
     let baseIndex: Int
 
-    init(sessions: [TmuxSession], currentId: Int) {
-        self.sessions = sessions
-        self.baseIndex = sessions.firstIndex(where: { $0.id == currentId }) ?? 0
+    init(keys: [WarmKey], names: [String], currentKey: WarmKey?) {
+        self.keys = keys
+        self.names = names
+        self.baseIndex = currentKey.flatMap { ck in keys.firstIndex(of: ck) } ?? 0
     }
 
     // MARK: Focus math
@@ -59,7 +64,7 @@ struct ArcSwitcherModel {
     /// wiggle never changes the focused session. Clamped to a valid
     /// session-index range.
     func focusedFloatIndex(dragDy: CGFloat) -> Double {
-        guard !sessions.isEmpty else { return 0 }
+        guard !keys.isEmpty else { return 0 }
         let effective: CGFloat
         if dragDy > Self.deadZone {
             effective = dragDy - Self.deadZone
@@ -70,15 +75,15 @@ struct ArcSwitcherModel {
         }
         let shift = Double(effective / Self.dragYPerItem)
         let raw = Double(baseIndex) + shift
-        let maxIdx = Double(sessions.count - 1)
+        let maxIdx = Double(keys.count - 1)
         return max(0, min(maxIdx, raw))
     }
 
     /// Integer focused-index = rounded float, clamped.
     func focusedIndex(dragDy: CGFloat) -> Int {
-        guard !sessions.isEmpty else { return 0 }
+        guard !keys.isEmpty else { return 0 }
         let idx = Int(focusedFloatIndex(dragDy: dragDy).rounded())
-        return max(0, min(sessions.count - 1, idx))
+        return max(0, min(keys.count - 1, idx))
     }
 
     // MARK: Visible items
@@ -86,7 +91,8 @@ struct ArcSwitcherModel {
     /// One renderable arc slot.
     struct VisibleItem: Equatable {
         let index: Int
-        let session: TmuxSession
+        let key: WarmKey
+        let name: String
         /// Distance (in slot units) from the focus centre. 0 = focused,
         /// negative = above, positive = below. Can be fractional during a
         /// continuous drag.
@@ -100,10 +106,10 @@ struct ArcSwitcherModel {
         let focusFloat = focusedFloatIndex(dragDy: dragDy)
         let halfWindow = Double(Self.visibleHalfWindow) + 0.5
         var out: [VisibleItem] = []
-        for (i, s) in sessions.enumerated() {
+        for (i, key) in keys.enumerated() {
             let offset = Double(i) - focusFloat
             if abs(offset) <= halfWindow {
-                out.append(VisibleItem(index: i, session: s, slotOffset: offset))
+                out.append(VisibleItem(index: i, key: key, name: names[i], slotOffset: offset))
             }
         }
         return out

@@ -87,8 +87,8 @@ struct ArcSwitcherOverlay: View {
                     .fill(isFocused ? Color.accentColor : Color.gray.opacity(0.7))
                     .frame(width: 14, height: 14)
                 Text(isFocused
-                     ? item.session.name
-                     : String(item.session.name.prefix(10)))
+                     ? item.name
+                     : String(item.name.prefix(10)))
                     .font(.caption2.bold())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)
@@ -126,19 +126,30 @@ struct ArcSwitcherOverlay: View {
             guard startsAtEdge else { return }
             anchor = value.startLocation
             fingerY = value.location.y
-            let sessions = appState.sessions
-            let current = appState.expandedSessionId ?? sessions.first?.id ?? 0
-            model = ArcSwitcherModel(sessions: sessions, currentId: current)
+            let keys = appState.activationOrder
+            let names: [String] = keys.map { key in
+                switch key {
+                case .tmux(let id):
+                    return appState.sessions.first(where: { $0.id == id })?.name ?? "?"
+                case .direct(let id):
+                    return appState.directShells.first(where: { $0.id == id })?.name ?? "?"
+                }
+            }
+            model = ArcSwitcherModel(keys: keys, names: names, currentKey: appState.activeKey)
             lastFocusedIndex = model?.baseIndex
+            appState.arcPreviewKey = appState.activeKey
             haptic.prepare()
             return
         }
         fingerY = value.location.y
         if let model, let anchor {
-            let idx = model.focusedIndex(dragDy: fingerY - anchor.y)
-            if idx != lastFocusedIndex {
+            let focusedIdx = model.focusedIndex(dragDy: fingerY - anchor.y)
+            if focusedIdx != lastFocusedIndex {
                 haptic.impactOccurred()
-                lastFocusedIndex = idx
+                lastFocusedIndex = focusedIdx
+            }
+            if focusedIdx < model.keys.count {
+                appState.arcPreviewKey = model.keys[focusedIdx]
             }
         }
     }
@@ -149,13 +160,15 @@ struct ArcSwitcherOverlay: View {
             fingerY = 0
             model = nil
             lastFocusedIndex = nil
+            appState.arcPreviewKey = nil
         }
         guard let model, let anchor else { return }
         let target = model.focusedIndex(dragDy: fingerY - anchor.y)
-        guard target >= 0 && target < model.sessions.count else { return }
-        let targetId = model.sessions[target].id
-        if targetId != appState.expandedSessionId {
-            appState.switchTo(targetId)
+        guard target < model.keys.count else { return }
+        let targetKey = model.keys[target]
+        if targetKey != appState.activeKey {
+            appState.enter(targetKey)
+            Haptics.commit()
         }
     }
 }
