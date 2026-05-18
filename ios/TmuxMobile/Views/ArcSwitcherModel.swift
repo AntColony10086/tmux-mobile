@@ -3,12 +3,14 @@ import CoreGraphics
 
 /// Pure-Swift model for the scrubbing arc session switcher.
 ///
-/// User flow: a left-edge drag anchors at the touch-down point. As the
-/// finger moves vertically, a "focused float index" pans through ALL
-/// sessions — every `dragYPerItem` of vertical movement shifts focus by
-/// one. The arc renders a window of (visibleHalfWindow * 2 + 1) items
-/// around the focus, with smooth fractional positioning so dragging
-/// looks continuous (not snap-by-snap).
+/// User flow: a right-edge drag anchors at the touch-down point. The
+/// first `deadZone` points of vertical movement are forgiven (the focus
+/// stays on the original session) so a slight finger wiggle can't
+/// accidentally switch. Past the dead zone, every `dragYPerItem` of
+/// effective movement shifts the focused float index by one session.
+/// The arc renders a window of (visibleHalfWindow * 2 + 1) items around
+/// the focus, with smooth fractional positioning so dragging looks
+/// continuous (not snap-by-snap).
 ///
 /// No-view-code, so it's testable in isolation.
 struct ArcSwitcherModel {
@@ -19,8 +21,14 @@ struct ArcSwitcherModel {
     /// Angular spacing between adjacent items, in degrees. Multiplied by
     /// `visibleHalfWindow` gives the arc's half-angle.
     static let angleStepDegrees: Double = 25
-    /// Finger Y-distance per one-item focus shift, in points.
-    static let dragYPerItem: CGFloat = 30
+    /// Distance from the anchor inside which the focus DOES NOT shift —
+    /// any |dy| ≤ this maps to zero effective movement. Lets a slight
+    /// finger wiggle stay on the current session instead of immediately
+    /// scrubbing to a neighbour.
+    static let deadZone: CGFloat = 30
+    /// Finger Y-distance per one-item focus shift, in points. Applied to
+    /// the *effective* drag distance (post-dead-zone).
+    static let dragYPerItem: CGFloat = 50
     /// Radius of the arc in points (distance from anchor to item centres).
     static let radius: CGFloat = 120
     /// Scale of the focused item (item at the centre of the arc).
@@ -46,11 +54,21 @@ struct ArcSwitcherModel {
 
     /// Continuous focused-index given a vertical finger delta from the
     /// anchor. `dragDy` is positive when the finger is below the anchor
-    /// (finger ↓ ⇒ focus moves to later sessions). Clamped to a valid
+    /// (finger ↓ ⇒ focus moves to later sessions). The first `deadZone`
+    /// points on either side are absorbed (no shift), so a slight finger
+    /// wiggle never changes the focused session. Clamped to a valid
     /// session-index range.
     func focusedFloatIndex(dragDy: CGFloat) -> Double {
         guard !sessions.isEmpty else { return 0 }
-        let shift = Double(dragDy / Self.dragYPerItem)
+        let effective: CGFloat
+        if dragDy > Self.deadZone {
+            effective = dragDy - Self.deadZone
+        } else if dragDy < -Self.deadZone {
+            effective = dragDy + Self.deadZone
+        } else {
+            effective = 0
+        }
+        let shift = Double(effective / Self.dragYPerItem)
         let raw = Double(baseIndex) + shift
         let maxIdx = Double(sessions.count - 1)
         return max(0, min(maxIdx, raw))

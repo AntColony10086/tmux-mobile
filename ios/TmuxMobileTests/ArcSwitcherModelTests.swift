@@ -31,32 +31,45 @@ final class ArcSwitcherModelTests: XCTestCase {
         XCTAssertEqual(model.focusedIndex(dragDy: 0), 3)
     }
 
-    func testFingerDownAdvancesFocus() {
-        // dragYPerItem = 30pt → 60pt down should shift focus by +2.
+    func testDragInsideDeadZoneKeepsBaseFocused() {
+        // deadZone = 30pt → any |dy| ≤ 30 yields zero effective shift.
         let model = ArcSwitcherModel(sessions: sessions, currentId: 3)
-        XCTAssertEqual(model.focusedIndex(dragDy: 60), 5)
+        XCTAssertEqual(model.focusedIndex(dragDy: 25), 3)
+        XCTAssertEqual(model.focusedIndex(dragDy: -25), 3)
+        XCTAssertEqual(model.focusedIndex(dragDy: 30), 3, "boundary still neutral")
+        XCTAssertEqual(model.focusedIndex(dragDy: -30), 3, "boundary still neutral")
+    }
+
+    func testFingerDownAdvancesFocus() {
+        // deadZone = 30, dragYPerItem = 50 → 130pt down = (130-30)/50 = +2 shift.
+        let model = ArcSwitcherModel(sessions: sessions, currentId: 3)
+        XCTAssertEqual(model.focusedIndex(dragDy: 130), 5)
     }
 
     func testFingerUpRetreatsFocus() {
+        // -130pt = (-130+30)/50 = -2 shift.
         let model = ArcSwitcherModel(sessions: sessions, currentId: 3)
-        XCTAssertEqual(model.focusedIndex(dragDy: -60), 1)
+        XCTAssertEqual(model.focusedIndex(dragDy: -130), 1)
     }
 
     func testFocusClampsAtUpperBound() {
         let model = ArcSwitcherModel(sessions: sessions, currentId: 5)
-        // 5 + 5 = 10, clamped to 6.
-        XCTAssertEqual(model.focusedIndex(dragDy: 150), 6)
+        // 5 + (300-30)/50 = 10.4, clamped to 6.
+        XCTAssertEqual(model.focusedIndex(dragDy: 300), 6)
     }
 
     func testFocusClampsAtLowerBound() {
         let model = ArcSwitcherModel(sessions: sessions, currentId: 2)
-        XCTAssertEqual(model.focusedIndex(dragDy: -150), 0)
+        // 2 + (-300+30)/50 = -3.4, clamped to 0.
+        XCTAssertEqual(model.focusedIndex(dragDy: -300), 0)
     }
 
     func testFocusFloatIsContinuous() {
         let model = ArcSwitcherModel(sessions: sessions, currentId: 3)
-        XCTAssertEqual(model.focusedFloatIndex(dragDy: 15), 3.5, accuracy: 0.01)
-        XCTAssertEqual(model.focusedFloatIndex(dragDy: -45), 1.5, accuracy: 0.01)
+        // 55pt = (55-30)/50 = +0.5 → float focus = 3.5
+        XCTAssertEqual(model.focusedFloatIndex(dragDy: 55), 3.5, accuracy: 0.01)
+        // -105pt = (-105+30)/50 = -1.5 → float focus = 1.5
+        XCTAssertEqual(model.focusedFloatIndex(dragDy: -105), 1.5, accuracy: 0.01)
     }
 
     // MARK: - visibleItems
@@ -84,7 +97,8 @@ final class ArcSwitcherModelTests: XCTestCase {
 
     func testSlotOffsetsAreRelativeToFloatFocus() {
         let model = ArcSwitcherModel(sessions: sessions, currentId: 3)
-        let items = model.visibleItems(dragDy: 15)  // float focus = 3.5
+        // 55pt past anchor = (55-30)/50 = +0.5 → float focus = 3.5
+        let items = model.visibleItems(dragDy: 55)
         let focus = items.first { $0.index == 3 }
         XCTAssertNotNil(focus)
         XCTAssertEqual(focus!.slotOffset, -0.5, accuracy: 0.01)
