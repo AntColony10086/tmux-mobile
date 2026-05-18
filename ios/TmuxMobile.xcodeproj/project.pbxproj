@@ -50,6 +50,7 @@
 		D944E7B5FCAE326578E3E6D1 /* TerminalSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D76A015631470F92623FAA09 /* TerminalSession.swift */; };
 		DAE740A7CDAF5B753277182F /* TerminalHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB09D35277D91EB41F31F826 /* TerminalHostView.swift */; };
 		E305D0DCD7BCCD2ECC65496A /* ScrollbackWheelOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42FF7F919E3A76664DDAA066 /* ScrollbackWheelOverlay.swift */; };
+		EE0AFC26B3094C6FA407F682 /* PopupTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE8780582B5D9843F45820FB /* PopupTerminalView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -99,6 +100,7 @@
 		CE03C4E4CE7EFA12E1C02231 /* StateCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StateCache.swift; sourceTree = "<group>"; };
 		CE4CEB4A503D2DCC2C51127A /* ModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTests.swift; sourceTree = "<group>"; };
 		CE513ABBF97DF82DB64AC4AE /* InputBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputBar.swift; sourceTree = "<group>"; };
+		CE8780582B5D9843F45820FB /* PopupTerminalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopupTerminalView.swift; sourceTree = "<group>"; };
 		D6343CB4871812834594D79A /* InputTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputTextView.swift; sourceTree = "<group>"; };
 		D76A015631470F92623FAA09 /* TerminalSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalSession.swift; sourceTree = "<group>"; };
 		DB64071EEB54F9E99CA3A1A5 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
@@ -135,6 +137,7 @@
 				D6343CB4871812834594D79A /* InputTextView.swift */,
 				67837EF1A1EB9FFB509E89BB /* NewDirectShellSheet.swift */,
 				FB84D571D12E423580923AB1 /* NewSessionTypeSheet.swift */,
+				CE8780582B5D9843F45820FB /* PopupTerminalView.swift */,
 				42FF7F919E3A76664DDAA066 /* ScrollbackWheelOverlay.swift */,
 				8AA7ACB762EE7ED578E97CA8 /* ServerFileBrowser.swift */,
 				C944E77FEEF64EBD9FD14422 /* SessionRowView.swift */,
@@ -342,6 +345,7 @@
 				79E8C742802138E841C0DF71 /* KeychainManager.swift in Sources */,
 				63AE7D01B6823BF543B53FAA /* NewDirectShellSheet.swift in Sources */,
 				8D8E00DBB3F207703E8E8792 /* NewSessionTypeSheet.swift in Sources */,
+				EE0AFC26B3094C6FA407F682 /* PopupTerminalView.swift in Sources */,
 				39E3FC5FDB0316C6783687ED /* SFTPTransferClient.swift in Sources */,
 				5034C35597A04308E8DC80C7 /* SSHClient.swift in Sources */,
 				A537876916A32C786D5C2199 /* SSHTmuxClient.swift in Sources */,

@@ -1,15 +1,14 @@
 import SwiftUI
 
 /// Root view that owns both the session list and the live-terminal drawer.
-///
-/// Task 3: drawer expansion animation via matchedGeometryEffect, per-row
-/// offset/opacity transitions, and InputBar slide-in/out.
 struct DrawerListView: View {
     @Environment(AppState.self) private var appState
 
-    @State private var showCreateSheet = false
-    @State private var renameTarget: TmuxSession?
-    @State private var killTarget: TmuxSession?
+    @State private var showCreateTypeDialog = false
+    @State private var showNewTmuxSheet = false
+    @State private var showNewDirectShellSheet = false
+    @State private var renameTarget: DrawerEntry?
+    @State private var killTarget: DrawerEntry?
     @State private var crudError: String?
     @State private var crudErrorTask: Task<Void, Never>?
 
@@ -17,108 +16,94 @@ struct DrawerListView: View {
 
     @Namespace private var drawerNS
 
-    /// Index of the active session in `appState.sessions`, or `nil` if no
-    /// session is active. Drives the above/below offset logic.
-    private var activeIndex: Int? {
-        guard let id = appState.activeTerminalId else { return nil }
-        return appState.sessions.firstIndex(where: { $0.id == id })
+    /// The key whose terminal currently fills the drawer. `arcPreviewKey`
+    /// wins during a right-edge arc drag; otherwise the committed `activeKey`.
+    private var displayKey: WarmKey? {
+        appState.arcPreviewKey ?? appState.activeKey
     }
 
-    /// Distance to push off-screen rows. One screen height is more than
-    /// enough — anything beyond the visible area will be clipped.
+    /// Unified entries: tmux first (server order), then direct (creation order).
+    private var entries: [DrawerEntry] {
+        appState.sessions.map(DrawerEntry.tmux) +
+            appState.directShells.map(DrawerEntry.direct)
+    }
+
+    /// Display name for the capsule title bar (driven by displayKey, so it
+    /// updates live during arc preview).
+    private var displayName: String? {
+        guard let displayKey else { return nil }
+        return entries.first(where: { $0.id == displayKey })?.displayName
+    }
+
+    /// Distance to push off-screen rows when the drawer opens.
     private var offscreenDistance: CGFloat {
         UIScreen.main.bounds.height
     }
 
     var body: some View {
         ZStack(alignment: .top) {
-            // List surface — always rendered; rows animate offsets when
-            // a drawer opens. When no session is active the list is the
-            // only visible content.
             listSurface
                 .background(Color(.systemBackground))
 
-            // Drawer content (terminal + InputBar + overlays + pinned
-            // title bar). Always rendered with opacity-controlled
-            // visibility so the warm-pool SwiftTerm views stay alive
-            // across collapse / re-expand and the user doesn't see a
-            // blank terminal until the next byte / interaction arrives.
             drawerBody
-                .opacity(appState.activeTerminalId != nil ? 1 : 0)
-                .allowsHitTesting(appState.activeTerminalId != nil)
+                .opacity(appState.activeKey != nil ? 1 : 0)
+                .allowsHitTesting(appState.activeKey != nil)
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.85),
-                   value: appState.activeTerminalId)
-        .sheet(isPresented: $showCreateSheet) {
-            NameInputSheet(
-                title: "New session",
-                initial: "",
-                actionLabel: "Create"
-            ) { newName in
+                   value: appState.activeKey)
+        .confirmationDialog("新建", isPresented: $showCreateTypeDialog, titleVisibility: .visible) {
+            Button("新建 tmux 会话") { showNewTmuxSheet = true }
+            Button("新建 SSH 直连终端") { showNewDirectShellSheet = true }
+            Button("取消", role: .cancel) { }
+        }
+        .sheet(isPresented: $showNewTmuxSheet) {
+            NameInputSheet(title: "New tmux session", initial: "", actionLabel: "Create") { name in
                 Task {
-                    if let err = await appState.createSession(name: newName) {
+                    if let err = await appState.createSession(name: name) {
                         flashError(err)
                     }
                 }
             }
         }
-        .sheet(item: $renameTarget) { session in
-            NameInputSheet(
-                title: "Rename \(session.name)",
-                initial: session.name,
-                actionLabel: "Rename"
-            ) { newName in
-                Task {
-                    if let err = await appState.renameSession(id: session.id, newName: newName) {
-                        flashError(err)
-                    }
-                }
+        .sheet(isPresented: $showNewDirectShellSheet) {
+            NewDirectShellSheet { name, cwd in
+                _ = appState.createDirectShell(name: name, cwd: cwd)
             }
         }
-        .alert(item: $killTarget) { session in
-            Alert(
-                title: Text("Kill session?"),
-                message: Text("This terminates tmux session \u{201C}\(session.name)\u{201D}. Any unsaved work in the session is lost."),
-                primaryButton: .destructive(Text("Kill")) {
-                    Task {
-                        if let err = await appState.killSession(id: session.id) {
-                            flashError(err)
-                        }
-                    }
-                },
-                secondaryButton: .cancel()
-            )
+        .sheet(item: $renameTarget) { entry in
+            renameSheet(for: entry)
+        }
+        .alert(item: $killTarget) { entry in
+            killAlert(for: entry)
         }
     }
 
     // MARK: - List surface (collapsed state)
 
     private var listSurface: some View {
-        VStack(spacing: 0) {
-            listHeader
-                .opacity(appState.activeTerminalId == nil ? 1 : 0)
-                .offset(y: appState.activeTerminalId == nil ? 0 : -offscreenDistance)
-            if let crudError {
-                errorBanner(crudError)
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 0) {
+                listHeader
+                    .opacity(appState.activeKey == nil ? 1 : 0)
+                    .offset(y: appState.activeKey == nil ? 0 : -offscreenDistance)
+                if let crudError {
+                    errorBanner(crudError)
+                }
+                collapsedContent
             }
-            collapsedContent
+
+            if appState.activeKey == nil {
+                BottomCreateButton(enabled: appState.connection.isOnline) {
+                    showCreateTypeDialog = true
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
     }
 
     private var listHeader: some View {
         HStack(spacing: 12) {
-            Text("Sessions")
-                .font(.largeTitle.bold())
             Spacer()
-            Button {
-                Haptics.tap()
-                showCreateSheet = true
-            } label: {
-                Image(systemName: "plus.circle.fill")
-                    .font(.title2)
-            }
-            .accessibilityLabel("New session")
-            .disabled(!appState.connection.isOnline)
             Button {
                 Haptics.tap()
                 appState.showSettings = true
@@ -135,7 +120,7 @@ struct DrawerListView: View {
 
     @ViewBuilder
     private var collapsedContent: some View {
-        if appState.sessions.isEmpty {
+        if entries.isEmpty {
             emptyState
         } else {
             sessionList
@@ -144,42 +129,41 @@ struct DrawerListView: View {
 
     private var sessionList: some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(appState.sessions.enumerated()), id: \.element.id) { idx, session in
-                    SessionRow(
-                        session: session,
-                        isWarm: appState.isWarm(session.id),
+            LazyVStack(spacing: 4) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { idx, entry in
+                    SessionRowView(
+                        entry: entry,
+                        isActivated: appState.warmTerminals[entry.id] != nil,
+                        isActivating: false,
+                        isCurrentlyActive: appState.activeKey == entry.id,
                         namespace: drawerNS,
-                        titleHidden: appState.activeTerminalId == session.id
+                        titleHidden: appState.activeKey == entry.id,
+                        onToggleActivation: {
+                            toggleActivation(for: entry)
+                        },
+                        onTapBody: {
+                            appState.enter(entry.id)
+                        }
                     )
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        Haptics.commit()
-                        appState.expandSession(session.id)
-                    }
+                    .padding(.horizontal, 12)
                     .contextMenu {
-                        Button { renameTarget = session } label: {
+                        Button { renameTarget = entry } label: {
                             Label("Rename", systemImage: "pencil")
                         }
-                        if appState.isWarm(session.id) {
-                            Button { appState.closeWarm(session.id) } label: {
-                                Label("Close (warm)", systemImage: "powersleep")
+                        if appState.warmTerminals[entry.id] != nil {
+                            Button { appState.deactivate(entry.id) } label: {
+                                Label("Deactivate", systemImage: "powersleep")
                             }
                         }
-                        Button(role: .destructive) { killTarget = session } label: {
-                            Label("Kill session", systemImage: "trash")
+                        Button(role: .destructive) { killTarget = entry } label: {
+                            Label("Delete", systemImage: "trash")
                         }
                     }
                     .opacity(rowOpacity(at: idx))
                     .offset(y: rowOffset(at: idx))
-                    Divider()
-                        .opacity(rowOpacity(at: idx))
-                        .offset(y: rowOffset(at: idx))
                 }
             }
+            .padding(.bottom, 80)
         }
         .refreshable {
             await appState.refreshList()
@@ -187,19 +171,16 @@ struct DrawerListView: View {
         .transition(.opacity)
     }
 
-    /// 1.0 when no drawer is open; 0 when any drawer is open (rows fade
-    /// out as they slide off-screen; the selected row hides its residual
-    /// content while its name morphs to the top via matchedGeometry).
-    private func rowOpacity(at idx: Int) -> Double {
-        guard let activeIdx = activeIndex else { return 1 }
-        if idx == activeIdx { return 0 }   // selected row's residual content hides
-        return 0                            // every other row also hides
+    private var activeIndex: Int? {
+        guard let key = appState.activeKey else { return nil }
+        return entries.firstIndex(where: { $0.id == key })
     }
 
-    /// Vertical offset for a row during the drawer-open animation. Above
-    /// rows slide up by one screen-height; below rows slide down. The
-    /// selected row stays in place — its name is morphed to the top via
-    /// `matchedGeometryEffect`.
+    private func rowOpacity(at idx: Int) -> Double {
+        guard activeIndex != nil else { return 1 }
+        return 0
+    }
+
     private func rowOffset(at idx: Int) -> CGFloat {
         guard let activeIdx = activeIndex else { return 0 }
         if idx < activeIdx { return -offscreenDistance }
@@ -234,14 +215,6 @@ struct DrawerListView: View {
                     appState.showSettings = true
                 }
                 .buttonStyle(.borderedProminent)
-            } else if case .connected = appState.connection {
-                Button {
-                    Haptics.tap()
-                    showCreateSheet = true
-                } label: {
-                    Label("Create your first session", systemImage: "plus.circle")
-                }
-                .buttonStyle(.borderedProminent)
             }
             Spacer()
         }
@@ -253,11 +226,11 @@ struct DrawerListView: View {
         }
         switch appState.connection {
         case .connected:
-            return "No tmux sessions found on the server."
+            return "No sessions yet — tap + below to create one."
         case .connecting:
-            return "Connecting to the server\u{2026}"
+            return "Connecting to the server…"
         case .disconnected, .error:
-            return "Offline \u{2014} showing cached data when available."
+            return "Offline — showing cached data when available."
         }
     }
 
@@ -270,110 +243,156 @@ struct DrawerListView: View {
         }
     }
 
+    private func toggleActivation(for entry: DrawerEntry) {
+        let key = entry.id
+        if appState.warmTerminals[key] != nil {
+            appState.deactivate(key)
+        } else {
+            appState.activate(key)
+        }
+    }
+
+    @ViewBuilder
+    private func renameSheet(for entry: DrawerEntry) -> some View {
+        switch entry {
+        case .tmux(let s):
+            NameInputSheet(title: "Rename \(s.name)", initial: s.name, actionLabel: "Rename") { newName in
+                Task {
+                    if let err = await appState.renameSession(id: s.id, newName: newName) {
+                        flashError(err)
+                    }
+                }
+            }
+        case .direct(let d):
+            NameInputSheet(title: "Rename \(d.name)", initial: d.name, actionLabel: "Rename") { newName in
+                if let idx = appState.directShells.firstIndex(where: { $0.id == d.id }) {
+                    appState.directShells[idx].name = newName
+                }
+            }
+        }
+    }
+
+    private func killAlert(for entry: DrawerEntry) -> Alert {
+        switch entry {
+        case .tmux(let s):
+            return Alert(
+                title: Text("Kill session?"),
+                message: Text("This terminates tmux session \u{201C}\(s.name)\u{201D}. Any unsaved work is lost."),
+                primaryButton: .destructive(Text("Kill")) {
+                    Task {
+                        if let err = await appState.killSession(id: s.id) {
+                            flashError(err)
+                        }
+                    }
+                },
+                secondaryButton: .cancel()
+            )
+        case .direct(let d):
+            return Alert(
+                title: Text("Remove this shell?"),
+                message: Text("This deactivates and removes \u{201C}\(d.name)\u{201D} from the drawer."),
+                primaryButton: .destructive(Text("Remove")) {
+                    appState.removeDirectShell(id: d.id)
+                },
+                secondaryButton: .cancel()
+            )
+        }
+    }
+
     // MARK: - Drawer body (active terminal)
 
     private var drawerBody: some View {
         VStack(spacing: 0) {
-            if let activeId = appState.activeTerminalId,
-               let activeSession = appState.sessions.first(where: { $0.id == activeId }) {
-                drawerTitleBar(session: activeSession)
-            }
             if appState.transfers.activeCount > 0 {
                 TransferProgressOverlay()
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
-            Divider()
-            ZStack {
-                ForEach(appState.activationOrder, id: \.self) { key in
-                    if let terminal = appState.warmTerminals[key] {
-                        TerminalHostView(
-                            session: terminal,
-                            isActive: key == appState.activeKey
-                        )
-                        .id(key)
-                        .opacity(key == appState.activeKey ? 1 : 0)
-                        .allowsHitTesting(key == appState.activeKey)
-                    }
-                }
+            ZStack(alignment: .top) {
+                TerminalHostsZStack(
+                    activationOrder: appState.activationOrder,
+                    warmTerminals: appState.warmTerminals,
+                    displayKey: displayKey,
+                    isPreviewing: appState.arcPreviewKey != nil
+                )
+                .background(Color.black)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                capsuleOverlay
             }
-            .background(Color.black)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             InputBar()
         }
         .padding(.bottom, keyboard.height)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .animation(.easeOut(duration: 0.22), value: keyboard.height)
         .overlay(alignment: .topLeading) {
-            ArcSwitcherOverlay()
+            if appState.arcPreviewKey == nil {
+                ScrollbackWheelOverlay()
+            }
         }
         .overlay(alignment: .topTrailing) {
-            ScrollbackWheelOverlay()
+            ArcSwitcherOverlay()
+        }
+        .sheet(isPresented: popupBinding) {
+            PopupTerminalView()
         }
     }
 
-    /// 44pt centered-name title bar. Whole bar is the close target — tap
-    /// → collapse. The name `Text` is the matched-geometry destination
-    /// that the selected row's name morphs into.
-    private func drawerTitleBar(session: TmuxSession) -> some View {
-        Text(session.name)
-            .font(.headline)
-            .lineLimit(1)
-            .matchedGeometryEffect(id: session.id, in: drawerNS)
-            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
-            .background(Color(.systemBackground))
-            .contentShape(Rectangle())
-            .onTapGesture {
-                Haptics.commit()
-                appState.collapseSession()
+    private var popupBinding: Binding<Bool> {
+        Binding(
+            get: { appState.popupTerminal != nil },
+            set: { isOpen in
+                if !isOpen && appState.popupTerminal != nil {
+                    appState.closePopup()
+                }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(session.name), tap to close session")
-            .accessibilityAddTraits(.isButton)
+        )
+    }
+
+    @ViewBuilder
+    private var capsuleOverlay: some View {
+        if let name = displayName {
+            CapsuleTitleBar(
+                displayName: name,
+                isTmuxSession: displayKey?.isTmux == true,
+                isPopupOpen: appState.popupTerminal != nil,
+                namespaceId: displayKey,
+                namespace: drawerNS,
+                onTapName: { appState.collapseToList() },
+                onTapToggle: {
+                    if appState.popupTerminal == nil {
+                        Task { await appState.openPopupFromCurrentTmux() }
+                    } else {
+                        appState.closePopup()
+                    }
+                }
+            )
+            .padding(.top, 8)
+        }
     }
 }
 
-// MARK: - Row
-
-private struct SessionRow: View {
-    let session: TmuxSession
-    let isWarm: Bool
-    let namespace: Namespace.ID
-    /// When true, the row omits its name `Text` entirely so the pinned
-    /// title bar's `Text` (the matched-geometry counterpart) can take over.
-    /// matchedGeometryEffect needs the two views to NOT coexist — it
-    /// animates the morph between view-tree states. The whole row is at
-    /// opacity 0 when titleHidden is true, so the reflow is invisible.
-    let titleHidden: Bool
+/// Helper that renders all warm TerminalHostViews in a ZStack with
+/// opacity/hit-testing keyed off `displayKey` (which can be the arc
+/// preview key during a drag).
+private struct TerminalHostsZStack: View {
+    let activationOrder: [WarmKey]
+    let warmTerminals: [WarmKey: TerminalSession]
+    let displayKey: WarmKey?
+    let isPreviewing: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
-            if !titleHidden {
-                Text(session.name)
-                    .font(.title3.bold())
-                    .lineLimit(1)
-                    .matchedGeometryEffect(id: session.id, in: namespace)
+        ZStack {
+            ForEach(activationOrder, id: \.self) { key in
+                if let terminal = warmTerminals[key] {
+                    TerminalHostView(
+                        session: terminal,
+                        isActive: key == displayKey
+                    )
+                    .id(key)
+                    .opacity(key == displayKey ? 1 : 0)
+                    .allowsHitTesting(key == displayKey && !isPreviewing)
+                }
             }
-            if session.attached {
-                Image(systemName: "person.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Text("\(session.windows)w")
-                .font(.caption2)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Color.secondary.opacity(0.15))
-                .clipShape(Capsule())
-            if isWarm {
-                Circle()
-                    .fill(Color.green)
-                    .frame(width: 8, height: 8)
-                    .accessibilityLabel("Warm \u{2014} instant switch available")
-            }
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
         }
     }
 }
