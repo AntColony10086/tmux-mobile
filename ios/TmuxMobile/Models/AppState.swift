@@ -57,8 +57,12 @@ final class AppState {
     /// the user explicitly controls activation via the drawer dot.
     var warmTerminals: [WarmKey: TerminalSession] = [:]
 
-    /// Stable activation order, oldest first. Used as the ZStack iteration
-    /// order so warm terminals don't re-mount when something is activated.
+    /// Activation order, oldest first. Stable from the moment a key is
+    /// activated until it's deactivated — entering does NOT reorder.
+    /// Used both as the ZStack iteration order (so warm terminals don't
+    /// re-mount on switch) and as the arc switcher's vertical order
+    /// (current session sits at its creation slot, neighbours above and
+    /// below match activation history).
     private(set) var activationOrder: [WarmKey] = []
 
     /// Backward-compat alias — only the tmux ids, drop direct shells.
@@ -480,10 +484,12 @@ final class AppState {
     }
 
     private func didEnterBackground() async {
-        // Tear down all warm sessions so we're not holding open SSH channels
-        // while suspended. Re-entering a session reattaches with a fresh
-        // repaint. The user returns to the list view.
-        tearDownAllWarm()
+        // Keep warm sessions alive. iOS will eventually close their TCP
+        // sockets while suspended; when that happens, each TerminalSession
+        // fires its onClose handler and cleans itself out of warmTerminals.
+        // If the user returns to the foreground before iOS reclaims them,
+        // the PTYs are still live and re-entering is instant. Resources
+        // are limited to whatever iOS allows a suspended app to hold.
     }
 
     private func willEnterForeground() async {
@@ -503,7 +509,6 @@ final class AppState {
         if activeKey == key { return }
         if warmTerminals[key] != nil {
             activeKey = key
-            touchLRU(key)
             return
         }
         let session = TerminalSession(
@@ -569,7 +574,6 @@ final class AppState {
             closePopup()
         }
         activeKey = key
-        touchLRU(key)
     }
 
     /// Hide the active session (return to list). Warm pool untouched.
@@ -623,11 +627,6 @@ final class AppState {
     /// True iff any key (tmux or direct) is currently warm.
     func isWarm(_ key: WarmKey) -> Bool {
         warmTerminals[key] != nil
-    }
-
-    private func touchLRU(_ key: WarmKey) {
-        activationOrder.removeAll { $0 == key }
-        activationOrder.append(key)
     }
 
     /// LRU eviction was used while warm-pool was implicit; with explicit
