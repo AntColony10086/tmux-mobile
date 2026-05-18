@@ -20,7 +20,7 @@ import NIOSSH
 /// design doc for the rationale.
 @MainActor
 final class TerminalSession {
-    let sessionId: Int
+    let mode: TerminalMode
 
     /// Bytes received from the remote PTY (stdout + stderr merged).
     var onBytes: ((Data) -> Void)?
@@ -41,17 +41,36 @@ final class TerminalSession {
     /// input when the PTY hasn't been established yet.
     var isReady: Bool { outbound != nil }
 
-    init(sessionId: Int, config: ConnectionConfig, password: String) {
-        self.sessionId = sessionId
+    /// Convenience for callers that just want the tmux session number when
+    /// `mode == .tmuxAttach`. Returns nil for direct-shell mode.
+    var tmuxSessionId: Int? {
+        if case .tmuxAttach(let sid) = mode { return sid }
+        return nil
+    }
+
+    /// Backward-compat sessionId accessor (tmux-only). AppState's legacy
+    /// expandSession still uses this; phase 3 migrates it. Returns -1
+    /// for direct-shell mode (never read because AppState never asks).
+    var sessionId: Int { tmuxSessionId ?? -1 }
+
+    init(mode: TerminalMode, config: ConnectionConfig, password: String) {
+        self.mode = mode
         self.config = config
         self.password = password
+    }
+
+    /// Backward-compatible convenience for the (legacy) tmux-only init
+    /// site. Once AppState is migrated to WarmKey + mode-aware activate,
+    /// this can be removed.
+    convenience init(sessionId: Int, config: ConnectionConfig, password: String) {
+        self.init(mode: .tmuxAttach(sessionId: sessionId), config: config, password: password)
     }
 
     /// Open the connection, request the PTY, and start `tmux attach`.
     /// Idempotent — second calls are no-ops.
     func start(cols: Int, rows: Int) {
         guard task == nil else { return }
-        let sid = sessionId
+        let modeCopy = mode
         let cfg = config
         let pw = password
         // `withPTY` requires non-zero col/row counts on the request, otherwise
@@ -87,11 +106,23 @@ final class TerminalSession {
                 try await client.withPTY(req) { inbound, outbound in
                     await MainActor.run { self?.outbound = outbound }
 
-                    // First input: attach to the requested tmux session.
-                    let attachCmd = "tmux attach -t \(shellSingleQuote("$\(sid)"))\n"
-                    var attachBuf = ByteBuffer()
-                    attachBuf.writeBytes(attachCmd.utf8)
-                    try await outbound.write(attachBuf)
+                    // First input depends on mode.
+                    let bootstrap: String?
+                    switch modeCopy {
+                    case .tmuxAttach(let sid):
+                        bootstrap = "tmux attach -t \(shellSingleQuote("$\(sid)"))\n"
+                    case .directShell(let cwd):
+                        if let cwd, !cwd.isEmpty {
+                            bootstrap = "cd \(shellSingleQuote(cwd)); clear\n"
+                        } else {
+                            bootstrap = nil
+                        }
+                    }
+                    if let bootstrap {
+                        var buf = ByteBuffer()
+                        buf.writeBytes(bootstrap.utf8)
+                        try await outbound.write(buf)
+                    }
 
                     // Two concurrent tasks:
                     //   - drain stdout/stderr → onBytes
