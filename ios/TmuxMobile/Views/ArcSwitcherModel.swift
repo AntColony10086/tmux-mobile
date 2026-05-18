@@ -25,10 +25,10 @@ struct ArcSwitcherModel {
     /// any |dy| ≤ this maps to zero effective movement. Lets a slight
     /// finger wiggle stay on the current session instead of immediately
     /// scrubbing to a neighbour.
-    static let deadZone: CGFloat = 30
+    static let deadZone: CGFloat = 45
     /// Finger Y-distance per one-item focus shift, in points. Applied to
     /// the *effective* drag distance (post-dead-zone).
-    static let dragYPerItem: CGFloat = 50
+    static let dragYPerItem: CGFloat = 70
     /// Radius of the arc in points (distance from anchor to item centres).
     static let radius: CGFloat = 120
     /// Scale of the focused item (item at the centre of the arc).
