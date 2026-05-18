@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 
 /// Current top-level UI state. The terminal view itself isn't a separate
-/// screen — it expands inline from a list row when `activeTerminalId` is set.
+/// screen — it expands inline from a list row when `activeKey` is set.
 enum AppScreen: Equatable {
     case list
     case settings
@@ -41,29 +41,38 @@ final class AppState {
 
     var screen: AppScreen = .list
 
-    /// The session whose terminal is currently in the foreground, or nil to
-    /// show the list. Switching this between two ids that are both warm is
-    /// instant — the underlying SwiftTerm views stay alive in a ZStack.
-    var activeTerminalId: Int? = nil
+    /// The unified active session id, either tmux or direct shell. Drives
+    /// drawer foreground vs list visibility.
+    var activeKey: WarmKey? = nil
 
-    /// All warm terminal sessions, keyed by sessionId. Each holds a live SSH
-    /// PTY attached to its tmux session. Up to `config.maxWarmSessions` of
-    /// these can be live; older non-active ones are evicted (closed) when
-    /// the limit is exceeded.
-    var warmTerminals: [Int: TerminalSession] = [:]
+    /// Backward-compat alias — returns the tmux session id if active is tmux.
+    /// Returns nil for direct-shell active sessions or no active session.
+    /// Existing callers that only handle tmux can keep reading this.
+    var activeTerminalId: Int? {
+        activeKey?.tmuxSessionId
+    }
 
-    /// LRU order, oldest first. Used both for eviction and as the stable
-    /// iteration order when rendering the warm pool's SwiftTerm views in a
-    /// ZStack.
-    private(set) var warmOrder: [Int] = []
+    /// All warm terminal sessions, keyed by WarmKey. Each holds a live SSH
+    /// PTY (tmux-attached or direct shell). No automatic LRU eviction —
+    /// the user explicitly controls activation via the drawer dot.
+    var warmTerminals: [WarmKey: TerminalSession] = [:]
+
+    /// Stable activation order, oldest first. Used as the ZStack iteration
+    /// order so warm terminals don't re-mount when something is activated.
+    private(set) var activationOrder: [WarmKey] = []
+
+    /// Backward-compat alias — only the tmux ids, drop direct shells.
+    var warmOrder: [Int] {
+        activationOrder.compactMap { $0.tmuxSessionId }
+    }
 
     /// Backward-compat alias for code that still reads `expandedSessionId`.
     var expandedSessionId: Int? { activeTerminalId }
 
     /// The currently-displayed warm terminal, if any.
     var activeTerminal: TerminalSession? {
-        guard let id = activeTerminalId else { return nil }
-        return warmTerminals[id]
+        guard let key = activeKey else { return nil }
+        return warmTerminals[key]
     }
 
     /// Composition state for the input bar. Bound to its text field.
@@ -411,40 +420,39 @@ final class AppState {
 
     // MARK: - Terminal lifecycle (warm pool)
 
-    /// Bring a session into the foreground. If it's already warm, switches
-    /// instantly (no SSH reconnect). Otherwise creates a new TerminalSession,
-    /// adds it to the pool, and evicts the oldest non-active entry if we're
-    /// over `config.maxWarmSessions`.
+    /// Legacy: bring a tmux session to the foreground (auto-warming if
+    /// needed). Phase 3.2 deprecates this in favour of activate/enter.
     func expandSession(_ sessionId: Int) {
-        if activeTerminalId == sessionId { return }
-        if warmTerminals[sessionId] != nil {
-            activeTerminalId = sessionId
-            touchLRU(sessionId)
+        let key = WarmKey.tmux(sessionId)
+        if activeKey == key { return }
+        if warmTerminals[key] != nil {
+            activeKey = key
+            touchLRU(key)
             return
         }
         let session = TerminalSession(
-            sessionId: sessionId,
+            mode: .tmuxAttach(sessionId: sessionId),
             config: config,
             password: currentPassword()
         )
         session.onClose = { [weak self] _ in
             guard let self else { return }
-            self.warmTerminals.removeValue(forKey: sessionId)
-            self.warmOrder.removeAll { $0 == sessionId }
-            if self.activeTerminalId == sessionId {
-                self.activeTerminalId = nil
+            self.warmTerminals.removeValue(forKey: key)
+            self.activationOrder.removeAll { $0 == key }
+            if self.activeKey == key {
+                self.activeKey = nil
             }
         }
-        warmTerminals[sessionId] = session
-        warmOrder.append(sessionId)
-        activeTerminalId = sessionId
+        warmTerminals[key] = session
+        activationOrder.append(key)
+        activeKey = key
         evictIfNeeded()
     }
 
     /// Hide the terminal foreground (return to list). The active session
     /// stays warm in the pool — re-entering is instant.
     func collapseSession() {
-        activeTerminalId = nil
+        activeKey = nil
     }
 
     /// Toggle the sticky Ctrl modifier. Highlights the Ctrl button in the
@@ -459,16 +467,23 @@ final class AppState {
         if ctrlArmed { ctrlArmed = false }
     }
 
-    /// Tear down a specific warm session. Closes the SSH PTY but does NOT
-    /// kill the tmux session on the Mac — you can still re-attach later by
-    /// tapping the row again.
+    /// Tear down a specific warm session by tmux id. Delegates to
+    /// `deactivate(.tmux(id))`. Kept for back-compat with existing
+    /// callers (e.g., killSession follow-up).
     func closeWarm(_ sessionId: Int) {
-        guard let t = warmTerminals[sessionId] else { return }
+        deactivate(.tmux(sessionId))
+    }
+
+    /// Tear down a specific warm session by WarmKey. Closes the SSH PTY
+    /// but does NOT kill any tmux session on the server. If the closed
+    /// key was the foreground, returns to list view.
+    func deactivate(_ key: WarmKey) {
+        guard let t = warmTerminals[key] else { return }
         t.close()
-        warmTerminals.removeValue(forKey: sessionId)
-        warmOrder.removeAll { $0 == sessionId }
-        if activeTerminalId == sessionId {
-            activeTerminalId = nil
+        warmTerminals.removeValue(forKey: key)
+        activationOrder.removeAll { $0 == key }
+        if activeKey == key {
+            activeKey = nil
         }
     }
 
@@ -478,30 +493,34 @@ final class AppState {
         expandSession(newId)
     }
 
-    /// Returns true iff a session has a live warm PTY attached.
+    /// True iff a tmux session has a live warm PTY attached.
     func isWarm(_ sessionId: Int) -> Bool {
-        warmTerminals[sessionId] != nil
+        warmTerminals[.tmux(sessionId)] != nil
     }
 
-    private func touchLRU(_ id: Int) {
-        warmOrder.removeAll { $0 == id }
-        warmOrder.append(id)
+    /// True iff any key (tmux or direct) is currently warm.
+    func isWarm(_ key: WarmKey) -> Bool {
+        warmTerminals[key] != nil
     }
 
+    private func touchLRU(_ key: WarmKey) {
+        activationOrder.removeAll { $0 == key }
+        activationOrder.append(key)
+    }
+
+    /// LRU eviction was used while warm-pool was implicit; with explicit
+    /// activation (spec § 3) the user decides what's warm. Kept as a
+    /// no-op to avoid breaking existing call sites — remove in a
+    /// follow-up clean.
     private func evictIfNeeded() {
-        let limit = max(1, config.maxWarmSessions)
-        while warmTerminals.count > limit {
-            // Drop the oldest entry that isn't currently in the foreground.
-            guard let oldest = warmOrder.first(where: { $0 != activeTerminalId }) else { break }
-            closeWarm(oldest)
-        }
+        // Intentional no-op; see spec § 3 / 9.
     }
 
     private func tearDownAllWarm() {
         for (_, t) in warmTerminals { t.close() }
         warmTerminals.removeAll()
-        warmOrder.removeAll()
-        activeTerminalId = nil
+        activationOrder.removeAll()
+        activeKey = nil
         inScrollback = false
     }
 }

@@ -284,15 +284,15 @@ struct DrawerListView: View {
             }
             Divider()
             ZStack {
-                ForEach(appState.warmOrder, id: \.self) { id in
-                    if let terminal = appState.warmTerminals[id] {
+                ForEach(appState.activationOrder, id: \.self) { key in
+                    if let terminal = appState.warmTerminals[key] {
                         TerminalHostView(
                             session: terminal,
-                            isActive: id == appState.activeTerminalId
+                            isActive: key == appState.activeKey
                         )
-                        .id(id)
-                        .opacity(id == appState.activeTerminalId ? 1 : 0)
-                        .allowsHitTesting(id == appState.activeTerminalId)
+                        .id(key)
+                        .opacity(key == appState.activeKey ? 1 : 0)
+                        .allowsHitTesting(key == appState.activeKey)
                     }
                 }
             }
