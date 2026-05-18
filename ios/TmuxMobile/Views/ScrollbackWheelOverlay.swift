@@ -42,6 +42,12 @@ struct ScrollbackWheelOverlay: View {
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
     var body: some View {
+        if appState.activeKey?.isTmux == true {
+            tmuxBody
+        }
+    }
+
+    private var tmuxBody: some View {
         GeometryReader { geo in
             ZStack {
                 if let anchor {
