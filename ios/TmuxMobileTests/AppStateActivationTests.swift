@@ -9,9 +9,23 @@ final class AppStateActivationTests: XCTestCase {
     // it end-to-end here; we just verify the surrounding state
     // transitions via direct field manipulation.
 
+    override func setUp() async throws {
+        try await super.setUp()
+        await MainActor.run {
+            let s = AppState.shared
+            s.directShells.removeAll()
+            s.warmTerminals.removeAll()
+            s.activeKey = nil
+        }
+    }
+
+    /// Note: `activationOrder` is `private(set)` and cannot be reset from
+    /// tests. None of the current tests assert on its contents, so cross-
+    /// test pollution is bounded. If a future test cares about activation
+    /// order, expose a `resetForTesting()` helper on AppState.
+
     func testCreateDirectShellAppendsToList() {
         let s = AppState.shared
-        s.directShells.removeAll()
         let id = s.createDirectShell(name: "shell-1", cwd: nil)
         XCTAssertEqual(s.directShells.count, 1)
         XCTAssertEqual(s.directShells.first?.id, id)
@@ -21,14 +35,12 @@ final class AppStateActivationTests: XCTestCase {
 
     func testCreateDirectShellWithCwd() {
         let s = AppState.shared
-        s.directShells.removeAll()
         let id = s.createDirectShell(name: "log", cwd: "/var/log")
         XCTAssertEqual(s.directShells.first(where: { $0.id == id })?.initialCwd, "/var/log")
     }
 
     func testRemoveDirectShellRemovesEntry() {
         let s = AppState.shared
-        s.directShells.removeAll()
         let id = s.createDirectShell(name: "a", cwd: nil)
         s.removeDirectShell(id: id)
         XCTAssertTrue(s.directShells.isEmpty)
@@ -56,7 +68,6 @@ final class AppStateActivationTests: XCTestCase {
 
     func testDeactivateOtherDoesNotClearActiveKey() {
         let s = AppState.shared
-        s.warmTerminals.removeAll()
         s.activeKey = .tmux(3)
         s.warmTerminals[.tmux(3)] = TerminalSession(
             mode: .tmuxAttach(sessionId: 3),
@@ -74,15 +85,12 @@ final class AppStateActivationTests: XCTestCase {
 
     func testEnterUnactivatedKeyIsNoOp() {
         let s = AppState.shared
-        s.activeKey = nil
-        s.warmTerminals.removeAll()
         s.enter(.tmux(11))  // not warm
         XCTAssertNil(s.activeKey)
     }
 
     func testIsWarmByWarmKey() {
         let s = AppState.shared
-        s.warmTerminals.removeAll()
         XCTAssertFalse(s.isWarm(.tmux(1)))
         s.warmTerminals[.tmux(1)] = TerminalSession(
             mode: .tmuxAttach(sessionId: 1),
