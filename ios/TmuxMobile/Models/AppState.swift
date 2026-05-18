@@ -102,7 +102,8 @@ final class AppState {
     var config: ConnectionConfig {
         didSet {
             config.save()
-            // If the user lowered the limit, evict now.
+            // evictIfNeeded is a no-op now (explicit activation, spec § 3);
+            // call retained in case LRU is ever restored.
             evictIfNeeded()
         }
     }
@@ -114,6 +115,10 @@ final class AppState {
     // MARK: - Cached data
 
     var sessions: [TmuxSession] = []
+
+    /// User-created direct SSH terminal rows (in-memory only — not
+    /// persisted across app launches, per spec § 3 + 9).
+    var directShells: [DirectShell] = []
 
     // MARK: - Tasks
 
@@ -367,6 +372,26 @@ final class AppState {
         }
     }
 
+    // MARK: - Direct shell CRUD
+
+    /// Append a new direct-shell row to the drawer. Returns its UUID.
+    /// Does NOT open an SSH connection — call `activate(.direct(id))`
+    /// to connect.
+    @discardableResult
+    func createDirectShell(name: String, cwd: String?) -> UUID {
+        let shell = DirectShell(id: UUID(), name: name, initialCwd: cwd)
+        directShells.append(shell)
+        return shell.id
+    }
+
+    /// Remove a direct-shell row from the drawer. If it's currently
+    /// active, the connection is torn down and the active foreground
+    /// returns to the list.
+    func removeDirectShell(id: UUID) {
+        deactivate(.direct(id))
+        directShells.removeAll { $0.id == id }
+    }
+
     // MARK: - Input bar
 
     /// Send the composed `inputText` into the active terminal's PTY.
@@ -447,6 +472,51 @@ final class AppState {
         activationOrder.append(key)
         activeKey = key
         evictIfNeeded()
+    }
+
+    /// Open a warm PTY for the given key. Idempotent — if already warm,
+    /// does nothing. Does NOT bring the session to the foreground (use
+    /// `enter` for that).
+    ///
+    /// For tmux: opens an SSH PTY and runs `tmux attach`.
+    /// For direct: opens an SSH PTY, runs `cd <initialCwd>; clear` if set.
+    func activate(_ key: WarmKey) {
+        if warmTerminals[key] != nil { return }
+
+        let mode: TerminalMode
+        switch key {
+        case .tmux(let sid):
+            mode = .tmuxAttach(sessionId: sid)
+        case .direct(let id):
+            let shell = directShells.first(where: { $0.id == id })
+            mode = .directShell(initialCwd: shell?.initialCwd)
+        }
+
+        let session = TerminalSession(mode: mode, config: config, password: currentPassword())
+        session.onClose = { [weak self] _ in
+            guard let self else { return }
+            self.warmTerminals.removeValue(forKey: key)
+            self.activationOrder.removeAll { $0 == key }
+            if self.activeKey == key {
+                self.activeKey = nil
+            }
+        }
+        warmTerminals[key] = session
+        activationOrder.append(key)
+    }
+
+    /// Bring an already-activated key to the foreground. If not activated,
+    /// no-op (UI is expected to gate this — a tap on an unactivated row
+    /// shows the "activate first" hint).
+    func enter(_ key: WarmKey) {
+        guard warmTerminals[key] != nil else { return }
+        activeKey = key
+        touchLRU(key)
+    }
+
+    /// Hide the active session (return to list). Warm pool untouched.
+    func collapseToList() {
+        activeKey = nil
     }
 
     /// Hide the terminal foreground (return to list). The active session
