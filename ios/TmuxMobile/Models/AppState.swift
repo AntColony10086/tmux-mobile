@@ -75,6 +75,13 @@ final class AppState {
         return warmTerminals[key]
     }
 
+    /// The terminal that the bottom InputBar should write to. Popup
+    /// wins when open; otherwise the active session. Mic / special keys
+    /// / send all route through this.
+    var targetTerminal: TerminalSession? {
+        popupTerminal ?? activeTerminal
+    }
+
     /// Composition state for the input bar. Bound to its text field.
     var inputText: String = ""
     /// True iff the settings sheet is currently shown.
@@ -444,7 +451,7 @@ final class AppState {
     /// composition) if there's no active terminal, the terminal isn't ready
     /// yet, or the text is empty.
     func sendInputToActiveTerminal() {
-        guard let t = activeTerminal, t.isReady, !inputText.isEmpty else { return }
+        guard let t = targetTerminal, t.isReady, !inputText.isEmpty else { return }
         // Use CR (0x0D), not LF — CR is what the Enter key sends, and the PTY
         // line discipline maps it to "submit". LF on a raw PTY shows up as a
         // bare newline inside whatever's running (shell, vim, ssh, ...).

@@ -95,7 +95,7 @@ struct InputBar: View {
                 textFieldArea(bindable: $bindableAppState.inputText)
 
                 MicButton(
-                    enabled: appState.activeTerminal != nil,
+                    enabled: appState.targetTerminal != nil,
                     isRecording: speech.isRecording,
                     onStart: { Task { await speech.start(locale: appState.config.speechLocale) } },
                     onEnd: {
@@ -110,7 +110,7 @@ struct InputBar: View {
 
                 TrailingActionButton(
                     mode: appState.inputText.isEmpty ? .file : .send,
-                    enabled: appState.activeTerminal != nil,
+                    enabled: appState.targetTerminal != nil,
                     onSend: send,
                     onUploadTap: {
                         Haptics.tap()
@@ -223,7 +223,7 @@ struct InputBar: View {
             InputTextView(
                 text: bindable,
                 cursorPosition: $cursorPosition,
-                isActive: appState.activeTerminal != nil,
+                isActive: appState.targetTerminal != nil,
                 keyboardVisible: keyboardVisible,
                 maxHeight: fieldMaxHeight,
                 onSubmit: send,
@@ -292,7 +292,7 @@ struct InputBar: View {
                 .accessibilityLabel("Delete previous character")
             }
         }
-        .disabled(appState.activeTerminal == nil)
+        .disabled(appState.targetTerminal == nil)
     }
 
     /// Delete one character to the left of the caret in the input text
@@ -322,7 +322,7 @@ struct InputBar: View {
                 .background(Color(.tertiarySystemFill), in: Circle())
         }
         .accessibilityLabel(keyboardVisible ? "Hide keyboard" : "Show keyboard")
-        .disabled(appState.activeTerminal == nil)
+        .disabled(appState.targetTerminal == nil)
     }
 
     private var expandToggleButton: some View {
@@ -339,7 +339,7 @@ struct InputBar: View {
                 .background(Color(.tertiarySystemFill), in: Circle())
         }
         .accessibilityLabel(isExpanded ? "Collapse input" : "Expand input")
-        .disabled(appState.activeTerminal == nil)
+        .disabled(appState.targetTerminal == nil)
     }
 
     private var specialKeysRow: some View {
@@ -375,14 +375,14 @@ struct InputBar: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
-        .disabled(appState.activeTerminal == nil)
+        .disabled(appState.targetTerminal == nil)
         .accessibilityLabel(key.isCtrlModifier
             ? (armed ? "Ctrl armed — type a letter to send Ctrl+letter, tap again to disarm" : "Arm Ctrl modifier")
             : "Send \(key.label)")
     }
 
     private func sendBytes(_ bytes: [UInt8]) {
-        guard let t = appState.activeTerminal, t.isReady else { return }
+        guard let t = appState.targetTerminal, t.isReady else { return }
         t.write(ArraySlice(bytes))
     }
 

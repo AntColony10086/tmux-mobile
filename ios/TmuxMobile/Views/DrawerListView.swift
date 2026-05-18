@@ -308,44 +308,36 @@ struct DrawerListView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
             ZStack(alignment: .top) {
-                TerminalHostsZStack(
-                    activationOrder: appState.activationOrder,
-                    warmTerminals: appState.warmTerminals,
-                    displayKey: displayKey,
-                    isPreviewing: appState.arcPreviewKey != nil
-                )
-                .background(Color.black)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let popupTerminal = appState.popupTerminal {
+                    PopupTerminalView(terminal: popupTerminal)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    TerminalHostsZStack(
+                        activationOrder: appState.activationOrder,
+                        warmTerminals: appState.warmTerminals,
+                        displayKey: displayKey,
+                        isPreviewing: appState.arcPreviewKey != nil
+                    )
+                    .background(Color.black)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
 
                 capsuleOverlay
             }
+            .animation(.spring(response: 0.38, dampingFraction: 0.85), value: appState.popupTerminal != nil)
             InputBar()
         }
         .padding(.bottom, keyboard.height)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .animation(.easeOut(duration: 0.22), value: keyboard.height)
         .overlay(alignment: .topLeading) {
-            if appState.arcPreviewKey == nil {
+            if appState.arcPreviewKey == nil && appState.popupTerminal == nil {
                 ScrollbackWheelOverlay()
             }
         }
         .overlay(alignment: .topTrailing) {
             ArcSwitcherOverlay()
         }
-        .sheet(isPresented: popupBinding) {
-            PopupTerminalView()
-        }
-    }
-
-    private var popupBinding: Binding<Bool> {
-        Binding(
-            get: { appState.popupTerminal != nil },
-            set: { isOpen in
-                if !isOpen && appState.popupTerminal != nil {
-                    appState.closePopup()
-                }
-            }
-        )
     }
 
     @ViewBuilder
