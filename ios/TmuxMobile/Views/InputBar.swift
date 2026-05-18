@@ -91,7 +91,7 @@ struct InputBar: View {
             specialKeysRow
             Divider()
             HStack(alignment: .bottom, spacing: 8) {
-                keyboardControlStack
+                keyboardToggleButton
                 textFieldArea(bindable: $bindableAppState.inputText)
 
                 MicButton(
@@ -213,8 +213,10 @@ struct InputBar: View {
             if appState.inputText.isEmpty {
                 Text("Type a command…")
                     .foregroundColor(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .padding(.top, 30)
+                    .padding(.leading, 36)
+                    .padding(.trailing, 12)
+                    .padding(.bottom, 8)
                     .allowsHitTesting(false)
             }
             InputTextView(
@@ -269,6 +271,11 @@ struct InputBar: View {
             RoundedRectangle(cornerRadius: 18)
                 .fill(Color(.secondarySystemBackground))
         )
+        .overlay(alignment: .topLeading) {
+            expandToggleButton
+                .padding(.top, 6)
+                .padding(.leading, 6)
+        }
         .overlay(alignment: .topTrailing) {
             if !appState.inputText.isEmpty {
                 Button {
@@ -302,62 +309,33 @@ struct InputBar: View {
         cursorPosition = (trimmed as NSString).length
     }
 
-    /// Two stacked half-height controls occupying the column where the
-    /// keyboard toggle used to sit alone. Expand-toggle on top (less
-    /// frequent, mode-switching action); keyboard toggle on the bottom
-    /// (more frequent, closer to the thumb when gripping the device).
-    /// Combined footprint matches the original single 40×40 button so
-    /// the row layout stays compact.
-    private var keyboardControlStack: some View {
-        // Shrink each tap target to 16pt so the two icons can share
-        // an 8pt breathing gap in the middle. Reclaims the slack that
-        // used to sit above the expand icon and pushes it between the
-        // two so they stop visually colliding. Total still 40pt so
-        // the input bar height is unchanged.
-        VStack(spacing: 8) {
-            expandToggleButton
-            keyboardToggleButton
-        }
-        .frame(width: 40, height: 40)
-    }
-
     private var keyboardToggleButton: some View {
         Button {
             Haptics.tap()
             keyboardVisible.toggle()
         } label: {
             Image(systemName: keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard")
-                .font(.system(size: 14))
-                .foregroundStyle(keyboardVisible ? Color.accentColor : Color.secondary)
-                .frame(width: 40, height: 16)
-                .contentShape(Rectangle())
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 40, height: 40)
+                .background(Color(.tertiarySystemFill), in: Circle())
         }
-        .buttonStyle(.plain)
-        .disabled(appState.activeTerminal == nil)
         .accessibilityLabel(keyboardVisible ? "Hide keyboard" : "Show keyboard")
     }
 
-    /// WeChat-style expand toggle. Compact (default): input field caps
-    /// at 2 lines. Expanded: jumps to a fixed 220pt editor area so the
-    /// user can compose a long command without word-wrap pushing
-    /// everything off-screen. Tapping again collapses.
     private var expandToggleButton: some View {
         Button {
             Haptics.tap()
-            isExpanded.toggle()
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.75)) {
+                isExpanded.toggle()
+            }
         } label: {
-            Image(systemName: isExpanded
-                ? "arrow.down.right.and.arrow.up.left"
-                : "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 13))
-                .foregroundStyle(isExpanded ? Color.accentColor : Color.secondary)
-                .frame(width: 40, height: 16)
-                .contentShape(Rectangle())
-                .contentTransition(.symbolEffect(.replace))
-                .animation(.easeInOut(duration: 0.15), value: isExpanded)
+            Image(systemName: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 22, height: 22)
+                .background(Color(.tertiarySystemFill), in: Circle())
         }
-        .buttonStyle(.plain)
-        .disabled(appState.activeTerminal == nil)
         .accessibilityLabel(isExpanded ? "Collapse input" : "Expand input")
     }
 

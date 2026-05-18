@@ -83,7 +83,11 @@ struct InputTextView: UIViewRepresentable {
         tv.font = UIFont.preferredFont(forTextStyle: .body)
         tv.adjustsFontForContentSizeCategory = true
         tv.backgroundColor = .clear
-        tv.textContainerInset = UIEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+        // Top inset bumped to 30pt to clear the 22×22 ⛶ expand overlay
+        // (22pt icon + 6pt leading padding + 2pt breathing room) that sits
+        // at the top-left corner of the text field. Left inset shifted right
+        // to 36pt so the first-line cursor clears the button width too.
+        tv.textContainerInset = UIEdgeInsets(top: 30, left: 36, bottom: 8, right: 12)
         tv.textContainer.lineFragmentPadding = 0
         tv.textContainer.widthTracksTextView = true
         tv.returnKeyType = .send
