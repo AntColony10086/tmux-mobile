@@ -321,6 +321,7 @@ struct InputBar: View {
                 .background(Color(.tertiarySystemFill), in: Circle())
         }
         .accessibilityLabel(keyboardVisible ? "Hide keyboard" : "Show keyboard")
+        .disabled(appState.activeTerminal == nil)
     }
 
     private var expandToggleButton: some View {
@@ -337,6 +338,7 @@ struct InputBar: View {
                 .background(Color(.tertiarySystemFill), in: Circle())
         }
         .accessibilityLabel(isExpanded ? "Collapse input" : "Expand input")
+        .disabled(appState.activeTerminal == nil)
     }
 
     private var specialKeysRow: some View {
