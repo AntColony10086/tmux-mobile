@@ -32,6 +32,17 @@ struct ScrollWheelOverlay: View {
     @State private var currentVelocity: CGFloat = 0
     @State private var inertiaTask: Task<Void, Never>? = nil
 
+    @State private var selectionFeedback = UISelectionFeedbackGenerator()
+    @State private var lightImpact = UIImpactFeedbackGenerator(style: .light)
+    @State private var mediumImpact = UIImpactFeedbackGenerator(style: .medium)
+    @State private var heavyImpact = UIImpactFeedbackGenerator(style: .heavy)
+    @State private var softImpact = UIImpactFeedbackGenerator(style: .soft)
+    @State private var notification = UINotificationFeedbackGenerator()
+
+    @State private var linesScrolledSinceLastTick: CGFloat = 0
+    @State private var lastTierForHaptic: ScrollWheelMath.VelocityTier = .slow
+    @State private var lastTickTime: Date = .distantPast
+
     var body: some View {
         ZStack(alignment: .trailing) {
             if isSummoned {
@@ -162,7 +173,13 @@ struct ScrollWheelOverlay: View {
         }
         if dx < -Self.summonThreshold {
             isSummoned = true
-            Haptics.commit()  // .medium impact (will be refined in T7)
+            selectionFeedback.prepare()
+            lightImpact.prepare()
+            mediumImpact.prepare()
+            heavyImpact.prepare()
+            softImpact.prepare()
+            notification.prepare()
+            mediumImpact.impactOccurred()
             scheduleIdleDismiss()
         }
     }
@@ -172,7 +189,8 @@ struct ScrollWheelOverlay: View {
         isSummoned = false
         idleDismissTask?.cancel()
         idleDismissTask = nil
-        Haptics.tap()  // .soft on dismiss (T7 will refine)
+        softImpact.impactOccurred()
+        softImpact.prepare()
     }
 
     private func scheduleIdleDismiss() {
@@ -193,6 +211,39 @@ struct ScrollWheelOverlay: View {
             currentVelocity = dy / CGFloat(dt)
             let lines = ScrollWheelMath.lines(forFingerDelta: dy, velocity: currentVelocity)
             scrollActiveTerminalBy(lines: lines)
+
+            // Row-crossing tick (≤ 25 Hz throttle)
+            linesScrolledSinceLastTick += abs(lines)
+            let throttleDt: TimeInterval = 1.0 / 25.0
+            if linesScrolledSinceLastTick >= 1.0,
+               now.timeIntervalSince(lastTickTime) >= throttleDt {
+                selectionFeedback.selectionChanged()
+                selectionFeedback.prepare()
+                linesScrolledSinceLastTick = 0
+                lastTickTime = now
+            }
+
+            // Velocity-tier crossing
+            let tier = ScrollWheelMath.velocityTier(absVelocity: abs(currentVelocity))
+            if tier != lastTierForHaptic {
+                lightImpact.impactOccurred()
+                lightImpact.prepare()
+                lastTierForHaptic = tier
+            }
+
+            // Edge bumps
+            if let session = appState.targetTerminal,
+               let scrollView = session.terminalViewRef as? UIScrollView {
+                let bottom = max(0, scrollView.contentSize.height - scrollView.bounds.height)
+                if scrollView.contentOffset.y <= 0 && lines < 0 {
+                    heavyImpact.impactOccurred()
+                    heavyImpact.prepare()
+                }
+                if scrollView.contentOffset.y >= bottom && lines > 0 {
+                    mediumImpact.impactOccurred()
+                    mediumImpact.prepare()
+                }
+            }
         }
         lastDragLocation = value.location
         lastDragTime = now
