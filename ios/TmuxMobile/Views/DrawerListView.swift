@@ -6,6 +6,7 @@ struct DrawerListView: View {
 
     @State private var showNewTmuxSheet = false
     @State private var showNewDirectShellSheet = false
+    @State private var showNewBrowserSheet = false
     @State private var crudError: String?
     @State private var crudErrorTask: Task<Void, Never>?
 
@@ -53,7 +54,14 @@ struct DrawerListView: View {
         ) {
             Button("新建 tmux 会话") { showNewTmuxSheet = true }
             Button("新建 SSH 直连终端") { showNewDirectShellSheet = true }
+            Button("新建文件浏览器") { showNewBrowserSheet = true }
             Button("取消", role: .cancel) { }
+        }
+        .sheet(isPresented: $showNewBrowserSheet) {
+            NewBrowserSheet { name, cwd in
+                let id = appState.createBrowserSession(name: name, startingPath: cwd)
+                appState.enter(.browser(id))
+            }
         }
         .sheet(isPresented: $showNewTmuxSheet) {
             NameInputSheet(title: "New tmux session", initial: "", actionLabel: "Create") { name in
