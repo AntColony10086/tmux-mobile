@@ -49,13 +49,6 @@ struct InputBar: View {
     @Environment(AppState.self) private var appState
     @State private var keyboardVisible: Bool = false
 
-    @State private var showFileImporter: Bool = false
-    @State private var showTransferMenu: Bool = false
-    @State private var showServerBrowser: Bool = false
-
-    @State private var downloadedFileURL: URL? = nil
-    @State private var initialBrowserPath: String? = nil
-
     var body: some View {
         VStack(spacing: 0) {
             Divider()
@@ -74,68 +67,7 @@ struct InputBar: View {
         .background(
             Color(.systemBackground).ignoresSafeArea(edges: .bottom)
         )
-        .confirmationDialog("File transfer", isPresented: $showTransferMenu, titleVisibility: .hidden) {
-            Button("Upload from device") { showFileImporter = true }
-            Button("Browse server") { showServerBrowser = true }
-            Button("Cancel", role: .cancel) { }
-        }
-        .fileImporter(
-            isPresented: $showFileImporter,
-            allowedContentTypes: [.item],
-            allowsMultipleSelection: true
-        ) { result in
-            handleFilePick(result)
-        }
-        .sheet(isPresented: $showServerBrowser, onDismiss: { initialBrowserPath = nil }) {
-            if let path = initialBrowserPath {
-                ServerFileBrowser(initialPath: path) { url in
-                    downloadedFileURL = url
-                }
-            } else {
-                ProgressView()
-                    .task { initialBrowserPath = await resolveInitialBrowserPath() }
-            }
-        }
-        .sheet(item: Binding(
-            get: { downloadedFileURL.map(IdentifiedURL.init) },
-            set: { downloadedFileURL = $0?.url }
-        )) { idURL in
-            ShareLink(item: idURL.url) {
-                Label("Save \(idURL.url.lastPathComponent)", systemImage: "square.and.arrow.up")
-                    .padding()
-            }
-        }
         .disabled(appState.arcPreviewKey != nil)
-    }
-
-    private func handleFilePick(_ result: Result<[URL], Error>) {
-        guard case .success(let urls) = result else { return }
-        guard let sessionId = appState.activeTerminalId else { return }
-        Task {
-            guard let cwd = await appState.paneCurrentPath(forSessionId: sessionId) else {
-                return  // silently bail; future enhancement: surface as toast
-            }
-            for url in urls {
-                let remotePath = cwd.hasSuffix("/")
-                    ? "\(cwd)\(url.lastPathComponent)"
-                    : "\(cwd)/\(url.lastPathComponent)"
-                appState.transfers.enqueueUpload(localURL: url, remotePath: remotePath)
-            }
-        }
-    }
-
-    private struct IdentifiedURL: Identifiable {
-        let url: URL
-        var id: String { url.path }
-    }
-
-    private func resolveInitialBrowserPath() async -> String {
-        guard let sessionId = appState.activeTerminalId,
-              let cwd = await appState.paneCurrentPath(forSessionId: sessionId)
-        else {
-            return "/"
-        }
-        return cwd
     }
 
     private var keyboardToggleButton: some View {
