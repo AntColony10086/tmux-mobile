@@ -253,6 +253,21 @@ struct VoicePushToTalkOverlay: View {
                 phase = .armed
             }
 
+            // Type-path: > 60pt downward motion within the arm delay window,
+            // before voice engages. Opens an empty editor.
+            let dy = value.location.y - (anchor?.y ?? value.location.y)
+            if phase == .armed,
+               let startTime = armStartTime,
+               Date().timeIntervalSince(startTime) < Self.voiceArmDelay,
+               dy > 60 {
+                editorText = ""
+                phase = .reviewing
+                editorFocused = true
+                let h = UIImpactFeedbackGenerator(style: .medium)
+                h.impactOccurred()
+                return
+            }
+
             if phase == .armed,
                dx > Self.engageThreshold,
                let startTime = armStartTime,
