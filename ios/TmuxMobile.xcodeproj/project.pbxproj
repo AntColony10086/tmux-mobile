@@ -42,6 +42,7 @@
 		9CB227F89B57DB1633360462 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B20320297704FBC07195D75 /* SettingsView.swift */; };
 		A537876916A32C786D5C2199 /* SSHTmuxClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B18225E1F36775CFB8FF1603 /* SSHTmuxClient.swift */; };
 		A71263E6E16EE4137119655E /* BottomCreateButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A643FAEC5D7D11B9207C781C /* BottomCreateButton.swift */; };
+		A90DEA0AF142FBEAEEEEB52C /* VoicePushToTalkOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39C7DFFA039EDDC3EB79D139 /* VoicePushToTalkOverlay.swift */; };
 		B202A90D85C2DAE0E71C7D54 /* InputTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6343CB4871812834594D79A /* InputTextView.swift */; };
 		B76A6D550400F4FE3E09971E /* WarmKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C96D5838BB3EFE3CBB433FC /* WarmKey.swift */; };
 		BAA7395907A7BFBB995C096D /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = C5D3F8F2E78767E1B66B71F5 /* Citadel */; };
@@ -79,6 +80,7 @@
 		2BFB2C79609803E2B4C2FCE0 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
 		2DD9CA197E9537D042429529 /* AppStatePopupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStatePopupTests.swift; sourceTree = "<group>"; };
 		3730D4711CC58E0F2040BECB /* TransferManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferManager.swift; sourceTree = "<group>"; };
+		39C7DFFA039EDDC3EB79D139 /* VoicePushToTalkOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePushToTalkOverlay.swift; sourceTree = "<group>"; };
 		3CA7AAA65138157643978D50 /* DirectShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectShell.swift; sourceTree = "<group>"; };
 		40CC4FDD472C9BEC6911F07B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		4D0234B908951530547C21B4 /* AppStateLRUTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStateLRUTests.swift; sourceTree = "<group>"; };
@@ -156,6 +158,7 @@
 				5EBC025830B86EAF63616E82 /* TerminalThumbnailView.swift */,
 				ACC74BBEF4AFAE74BF455948 /* TmuxOlderHistoryPill.swift */,
 				EFA34B161A8B0130B2A25939 /* TransferProgressOverlay.swift */,
+				39C7DFFA039EDDC3EB79D139 /* VoicePushToTalkOverlay.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -381,6 +384,7 @@
 				459D9B1F34113A4E34B1C8BA /* TmuxPreviewPoller.swift in Sources */,
 				437693D33799B31C003CD984 /* TransferManager.swift in Sources */,
 				752E521D5E345559295B6B04 /* TransferProgressOverlay.swift in Sources */,
+				A90DEA0AF142FBEAEEEEB52C /* VoicePushToTalkOverlay.swift in Sources */,
 				B76A6D550400F4FE3E09971E /* WarmKey.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

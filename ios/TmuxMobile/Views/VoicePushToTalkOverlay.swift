@@ -1,0 +1,180 @@
+import SwiftUI
+import UIKit
+
+/// Left-edge push-to-talk voice + edit overlay (spec § 9). Two entry
+/// paths: (a) swipe-right-and-hold ≥ 200ms → voice; (b) swipe-right +
+/// immediate downward flick → empty edit field (no voice). Both end
+/// at the review state, where the transcript is editable, or commit
+/// directly if released in the ↑ "send" zone.
+///
+/// This is the skeleton (T2): edge gesture detection, speaking-state
+/// UI with waveform + transcript + zone hints. Zone preview animations
+/// come in T4, review state in T5, directional routing in T6.
+struct VoicePushToTalkOverlay: View {
+    @Environment(AppState.self) private var appState
+
+    @State private var speech = SpeechRecognizer()
+
+    enum Phase {
+        case dismissed
+        case armed         // touch on edge, no commitment yet
+        case engagedVoice  // held long enough; recognizer running
+    }
+
+    enum Zone {
+        case middle, send, edit, cancel
+    }
+
+    @State private var phase: Phase = .dismissed
+    @State private var anchor: CGPoint? = nil
+    @State private var armStartTime: Date? = nil
+    @State private var currentZone: Zone = .middle
+
+    /// Edge zone width — touches here arm the gesture.
+    static let edgeWidth: CGFloat = 24
+    /// Horizontal motion past this engages voice.
+    static let engageThreshold: CGFloat = 40
+    /// Hold-still time before transitioning armed → voice.
+    static let voiceArmDelay: TimeInterval = 0.2
+
+    var body: some View {
+        ZStack {
+            if phase != .dismissed {
+                // Translucent backdrop — terminal stays visible
+                Color.clear
+                    .ignoresSafeArea()
+                    .background(.ultraThinMaterial)
+                    .transition(.opacity)
+
+                speakingStateView
+                    .padding(.horizontal, 32)
+            }
+        }
+        .animation(.spring(response: 0.20, dampingFraction: 0.82),
+                   value: phase != .dismissed)
+        .overlay(alignment: .leading) {
+            // Always-present left-edge strip catches the summon gesture
+            edgeStrip
+        }
+    }
+
+    @ViewBuilder
+    private var edgeStrip: some View {
+        GeometryReader { geo in
+            Color.clear
+                .frame(width: Self.edgeWidth, height: geo.size.height * 0.7)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                        .onChanged { value in handleEdgeDrag(value) }
+                        .onEnded { value in handleEdgeEnd(value) }
+                )
+                .frame(maxHeight: .infinity)
+        }
+        .frame(width: Self.edgeWidth)
+    }
+
+    @ViewBuilder
+    private var speakingStateView: some View {
+        VStack(spacing: 24) {
+            waveformBars
+
+            Text(speech.transcript.isEmpty ? "Listening…" : speech.transcript)
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 24)
+
+            HStack {
+                Text("↑ 发送")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary.opacity(currentZone == .send ? 1 : 0.4))
+                Spacer()
+                Text("↓ 编辑")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary.opacity(currentZone == .edit ? 1 : 0.4))
+            }
+            .padding(.top, 12)
+        }
+    }
+
+    @ViewBuilder
+    private var waveformBars: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<10, id: \.self) { i in
+                Capsule()
+                    .fill(Color.accentColor.opacity(0.85))
+                    .frame(width: 6, height: barHeight(index: i))
+            }
+        }
+        .frame(height: 60)
+        .animation(.linear(duration: 0.05), value: speech.audioLevel)
+    }
+
+    private func barHeight(index: Int) -> CGFloat {
+        let level = CGFloat(speech.audioLevel)
+        let base: CGFloat = 8
+        let jitterTable: [CGFloat] = [0.6, 0.9, 0.7, 1.0, 0.85, 0.95, 0.75, 1.0, 0.7, 0.8]
+        let jitter = jitterTable[index]
+        return base + level * 50 * jitter
+    }
+
+    // MARK: Gesture state machine
+
+    private func handleEdgeDrag(_ value: DragGesture.Value) {
+        let dx = value.translation.width
+        switch phase {
+        case .dismissed, .armed:
+            if anchor == nil {
+                anchor = value.startLocation
+                armStartTime = Date()
+                phase = .armed
+            }
+
+            if phase == .armed,
+               dx > Self.engageThreshold,
+               let startTime = armStartTime,
+               Date().timeIntervalSince(startTime) >= Self.voiceArmDelay {
+                phase = .engagedVoice
+                Task { @MainActor in
+                    await speech.start(locale: appState.config.speechLocale)
+                }
+                let h = UIImpactFeedbackGenerator(style: .medium)
+                h.impactOccurred()
+            }
+
+        case .engagedVoice:
+            updateZone(from: value)
+        }
+    }
+
+    private func handleEdgeEnd(_ value: DragGesture.Value) {
+        defer {
+            anchor = nil
+            armStartTime = nil
+        }
+        if phase == .engagedVoice {
+            speech.stop()
+        }
+        phase = .dismissed
+        currentZone = .middle
+    }
+
+    private func updateZone(from value: DragGesture.Value) {
+        let screenH = UIScreen.main.bounds.height
+        let topBand = screenH * 0.3
+        let bottomBand = screenH * 0.7
+        let new: Zone
+        if value.location.y < topBand {
+            new = .send
+        } else if value.location.y > bottomBand {
+            new = .edit
+        } else {
+            new = .middle
+        }
+        if new != currentZone {
+            currentZone = new
+        }
+    }
+}
