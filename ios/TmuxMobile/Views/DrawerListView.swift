@@ -322,7 +322,10 @@ struct DrawerListView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
-                capsuleOverlay
+                capsuleAndChrome
+                    .offset(y: keyboard.height > 0 ? -120 : 0)
+                    .opacity(keyboard.height > 0 ? 0 : 1)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.82), value: keyboard.height > 0)
             }
             .animation(.spring(response: 0.38, dampingFraction: 0.85), value: appState.popupTerminal != nil)
             InputBar()
@@ -359,6 +362,14 @@ struct DrawerListView: View {
                 }
             )
             .padding(.top, 8)
+        }
+    }
+
+    @ViewBuilder
+    private var capsuleAndChrome: some View {
+        HStack(spacing: 6) {
+            CapsulePaperclipButton()
+            capsuleOverlay
         }
     }
 }
