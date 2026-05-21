@@ -112,9 +112,12 @@ TmuxMobile/
 │   ├── Session.swift            GetResponse, TmuxSession, SessionStatus
 │   ├── HistoryResponse.swift    history + send responses
 │   ├── ConnectionConfig.swift   user-config persisted to UserDefaults
+│   ├── BrowserSession.swift     drawer-row metadata for file browsers (id + name + path)
+│   ├── BrowserState.swift       @Observable per-session state (currentPath + entries)
 │   └── AppState.swift           @Observable central state + polling loops
 ├── Networking/
 │   ├── SSHClient.swift          Citadel wrapper + shell-arg quoting
+│   ├── CacheJanitor.swift       browser-cache dir manager (purge / deleteOne)
 │   └── TmuxMobileClient.swift   high-level get / history / send + JSON
 ├── Views/
 │   ├── DrawerListView.swift     home grid ↔ active terminal routing (spec § 8)
@@ -129,6 +132,9 @@ TmuxMobile/
 │   ├── ScrollWheelOverlay.swift     right-edge summon to scroll wheel (spec § 2)
 │   ├── ScrollWheelMath.swift        velocity-tier + line-per-pt + inertia math
 │   ├── TmuxOlderHistoryPill.swift   load 1k more lines from tmux capture-pane
+│   ├── BrowserSurfaceView.swift     remote file list + QuickLook preview (file-browser spec)
+│   ├── NewBrowserSheet.swift        create persistent browser session
+│   ├── QuickLookPreview.swift       UIViewControllerRepresentable around QLPreviewController
 │   ├── SettingsView.swift       top-level category list (NavigationStack / SplitView)
 │   ├── Settings/
 │   │   ├── SettingsServerView.swift     host/port/user/password + Apply & Reconnect
