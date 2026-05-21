@@ -573,6 +573,9 @@ final class AppState {
     func activate(_ key: WarmKey) {
         if warmTerminals[key] != nil { return }
 
+        // Browser sessions are wired in P6-T4; no TerminalSession needed.
+        guard !key.isBrowser else { return }
+
         let mode: TerminalMode
         switch key {
         case .tmux(let sid):
@@ -580,6 +583,8 @@ final class AppState {
         case .direct(let id):
             let shell = directShells.first(where: { $0.id == id })
             mode = .directShell(initialCwd: shell?.initialCwd)
+        case .browser:
+            return  // unreachable — guarded above; silences exhaustiveness warning
         }
 
         let session = TerminalSession(mode: mode, config: config, password: currentPassword())
