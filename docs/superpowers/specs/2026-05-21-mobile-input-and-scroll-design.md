@@ -281,10 +281,15 @@ Voice push-to-talk (§ 9) fires:
 |---|---|
 | Speech engages (after 40pt rightward swipe) | `.medium` impact |
 | New transcript character recognized | `.soft` (existing transcript-growth tick, reused) |
-| Release into review state (auto-send OFF) | `.light` (transition cue) |
-| Send tapped from review state | `.commit` |
-| Auto-send fires on release (auto-send ON) | `.commit` |
-| Cancel from review state, or swipe-back-cancel | `.soft` (single tap, signals "cancelled") |
+| Crossing into ↑ send zone | `.light` impact + `selectionChanged()` |
+| Crossing into ↓ edit zone | `.light` impact + `selectionChanged()` |
+| Crossing into ← cancel zone | `.soft` impact |
+| Returning to middle zone from any side | `.soft` impact |
+| Dwell in send/edit zone past 150ms | `.soft` impact (commitment cue) |
+| Release in ↑ zone (commits send) | `.commit` impact |
+| Release in ↓ zone or middle (commits review) | `.light` impact at morph |
+| Send tapped from review state | `.commit` impact |
+| Cancel from review state, or release in ← zone | `.soft` impact |
 
 Generator instances are cached on the host view (creating per-event is
 the common haptic-feels-laggy bug). All generators are `prepare()`d
@@ -508,31 +513,49 @@ principle:
 | Trigger | Hands | Animation | Notes |
 |---|---|---|---|
 | **Tap the capsule title name** | 1 | Zoom-out to source card | Preserves existing `onTapName` → `collapseToList()`. User explicitly asked to keep this |
-| **Swipe down from the top** (start within top 80pt, drag > 80pt) | 1 | Interactive: terminal shrinks proportionally, snaps to grid past threshold | iOS sheet-dismiss gesture, no conflict with terminal selection (selections never start in the top 80pt where the capsule lives). **Primary one-handed dismiss** |
+| **Swipe down on the session area** (start anywhere except InputBar / edge zones, drag > 80pt vertically) | 1 | Interactive: terminal shrinks proportionally, snaps to grid past threshold | One-finger drag from **anywhere** in the terminal/capsule area. **Primary one-handed dismiss** |
 | **Pinch in on the active view** (two fingers) | 2 | Interactive scale-down following the pinch, snaps below 70% scale | iOS-app-switcher feel; kept for two-handed users who prefer it |
 | **Hardware Esc** (external keyboard) | 0 | Same as tap-name | Quick return without lifting hands |
 
 All four converge on the same matched-geometry zoom-out animation, so
 the visual is consistent regardless of how the user got back.
 
-**Swipe-down details** (the new primary gesture):
+**Swipe-down details** (the new primary one-handed gesture):
 
-- Touch start: anywhere within the top 80pt of the screen
+**Hit-test eligibility** — touch start must be in the "session canvas"
+region:
+- ✅ Capsule title bar
+- ✅ Terminal area (the SwiftTerm view)
+- ❌ Left 80pt (reserved for voice push-to-talk; horizontal swipe-in)
+- ❌ Right 56pt (reserved for scroll wheel; horizontal swipe-in)
+- ❌ InputBar / special-keys row (text field needs free single-finger
+  drag for cursor positioning in buffered mode)
+
+**Direction disambiguation** — after the first 10pt of finger motion,
+classify the gesture:
+- Mostly downward (`dy > 0 && dy > |dx| × 2.5`) → claim as zoom-out;
+  other recognizers (e.g. SwiftTerm's tap-to-position-cursor) yield
+- Mostly horizontal or upward → bail; let other recognizers handle
+
+Once claimed, the rest of the motion is captured as a continuous
+zoom-out drag:
 - Track `dy` from start point; while `dy > 0`:
   - Terminal view scales toward source-card geometry, interpolated by
-    `min(1.0, dy / 240pt)` — i.e. finger 240pt down = fully zoomed out
+    `min(1.0, dy / 240pt)` — finger 240pt down = fully zoomed out
   - Grid fades up behind it from 0 → 0.7 opacity proportionally
-  - Status of haptic ticks every 60pt of `dy`
+  - Selection haptic tick every 60pt of `dy`
 - Release with `dy ≥ 80pt` **or** release-velocity > 600 pt/s downward:
-  commits to grid (full zoom-out animation completes in remaining
-  0.18s spring); `.medium` impact
-- Release with `dy < 80pt`: springs back to fullscreen (0.20s); no
-  haptic
-- Horizontal motion: ignored (don't let mild diagonal flicks cancel)
+  commits to grid (matched-geometry zoom completes in remaining 0.18s
+  spring); `.medium` impact
+- Release with `dy < 80pt` and below velocity threshold: springs back
+  to fullscreen (0.20s); no haptic
 
-The 80pt top zone is large enough to be thumb-reachable on iPhone
-landscape and from anywhere on iPhone portrait. On iPad we use 100pt
-(more reach).
+The 2.5× vertical-to-horizontal ratio is loose enough that a casual
+downward swipe with mild diagonal still triggers, but a clearly
+sideways gesture (e.g. accidentally brushing the screen while
+reaching for the keyboard) doesn't. SwiftTerm has no single-finger
+drag behavior in our setup (its pan is disabled, selection requires
+long-press first), so we never steal a meaningful gesture from it.
 
 #### Removing the activation step
 
@@ -690,10 +713,86 @@ hesitates and lifts without a clear vertical movement, we preserve
 their words for editing rather than sending a possibly-misheard line.
 For a "fire and forget" feel, users learn the upward flick.
 
-Discoverability: the zone labels (↑ 发送 / ↓ 编辑 / ← 取消) are visible
-from the moment the overlay opens, faded to 0.35 opacity. As the
-finger enters a zone, that label highlights to full opacity + adds a
-subtle glow. No prior reading required — the labels self-explain.
+Zone transitions are not subtle — the whole overlay morphs to
+preview the imminent action, with haptic confirmation:
+
+**Middle zone (default speaking state)**:
+
+```
+        ┌──────────────────────┐
+        │   ░░░ ░░ ░ ░░░ ░     │  waveform
+        │                       │
+        │  build the project    │  live transcript
+        │  and run the tests▍   │  (24pt, accent-tinted)
+        │                       │
+        │   ↑ 发送      ↓ 编辑   │  zone labels at 0.4 opacity
+        └──────────────────────┘
+```
+
+**Crossing into ↑ zone (send preview)**:
+
+- 0.18s spring: transcript shrinks to a small preview pill at top,
+  waveform fades out
+- **Large "发送" appears centered** (44pt SF Pro Display Heavy)
+- Paperplane glyph (`paperplane.fill`) symbol-effect bursts in beside
+  it (0.22s `.scale.up`)
+- Background tints from neutral → faint accent-green (`Color.green
+  .opacity(0.18)`)
+- Haptic: `.light` impact at zone-entry threshold + `UISelectionFeedback
+  .selectionChanged()` for the morph
+- If finger remains in zone past 150ms: `.soft` impact (commitment cue
+  — "you can release now")
+
+**Crossing into ↓ zone (edit preview)**:
+
+- Same 0.18s spring morph; transcript shrinks to a preview pill at top
+- **Large "编辑" appears centered** (44pt)
+- Pencil glyph (`pencil.and.outline`) bursts in beside it
+- Background tints faint blue (`Color.blue.opacity(0.18)`)
+- Same haptic cadence as ↑ zone
+
+**Returning to middle zone**:
+
+- 0.16s spring reverse: large action label fades, transcript returns
+  to centered position, waveform comes back, background tint clears
+- `.soft` impact to signal "you're back in speak mode"
+
+**Crossing into ← cancel zone (left 80pt)**:
+
+- Transcript text desaturates to grayscale
+- Subtle red "取消" glyph (`xmark.circle`) appears at center, 32pt
+- Background tints faint red
+- `.soft` impact at zone-entry
+
+If finger oscillates between zones, animations interrupt and rewind
+smoothly (SwiftUI's spring interpolator handles this). The
+`.selectionChanged()` haptic only fires on **fresh** zone entries —
+not on every micro-jitter.
+
+#### Implementation notes for zone tracking
+
+A single `DragGesture(minimumDistance: 0, coordinateSpace: .global)`
+attached to the overlay tracks finger position post-engage. We derive
+the current zone from the finger's `value.location` against
+precomputed zone boundaries (split the screen into ↑ / middle / ↓ /
+left-cancel rects on overlay open). State machine:
+
+```swift
+enum VoiceZone { case middle, send, edit, cancel }
+
+@State private var zone: VoiceZone = .middle
+// On every drag onChange:
+let new = classifyZone(value.location)
+if new != zone {
+    Haptics.zoneEntered(new)
+    withAnimation(.spring(response: 0.18, dampingFraction: 0.78)) {
+        zone = new
+    }
+}
+```
+
+The actual transcript/waveform/big-label views animate off `zone`
+via `if`/`switch` plus `.transition(.scale.combined(with: .opacity))`.
 
 #### Review state UI (default path)
 
