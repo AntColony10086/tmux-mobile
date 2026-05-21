@@ -402,9 +402,13 @@ exactly one source and one destination.
 
 ### `TerminalHostView`
 
-`UIViewRepresentable` around `NoFocusTerminalView` (a `SwiftTerm.TerminalView`
-subclass that refuses first-responder transitions, so the InputBar's text field
-stays focused).
+`UIViewRepresentable` around `SwiftTerm.TerminalView` directly. Tapping the
+terminal makes it first responder (via SwiftTerm's own tap handler), summoning
+the soft keyboard and routing keystrokes directly into the PTY via
+`UIKeyInput`. The InputBar's keyboard-toggle button drives focus explicitly
+via two closures on `TerminalSession` (`requestFocus` / `requestUnfocus`)
+that `makeUIView` wires to `becomeFirstResponder` / `resignFirstResponder` on
+the view.
 
 Key configuration:
 - Font: Menlo 13 pt
