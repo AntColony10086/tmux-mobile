@@ -89,11 +89,14 @@ Behavior matrix:
 |  | `.direct` | `.buffered` |
 |---|---|---|
 | `SwiftTerm.TerminalView.canBecomeFirstResponder` | true | false |
-| InputBar text field visible | no (collapsed to a thin "direct mode" pill or hidden) | yes (current) |
+| InputBar layout | **single row** — text field removed; the special-keys horizontal scroll moves into its middle slot | two rows (current): special-keys row on top, text-field row below |
 | Typing on soft keyboard | flows directly into PTY via `UIKeyInput` | accumulates in InputBar; send on submit |
-| Special keys row | persistent (current location) | persistent (current location) |
-| Mic / file attach buttons | still available in collapsed form | yes (current) |
+| Mic button | dictation bytes flow directly into the PTY | inserts transcript into the text-field buffer (current) |
+| Trailing button | paperclip / file transfer only (no "send") | send when text non-empty, paperclip when empty (current) |
 | Soft keyboard auto-shows when terminal tapped | yes | no (must tap keyboard button) |
+
+Vertical-space win for `.direct`: collapsing two rows to one frees roughly
+46pt for the terminal grid — meaningful on iPhone in landscape.
 
 `NoFocusTerminalView` is removed. `TerminalHostView` instead tells the
 underlying `TerminalView` whether it can accept first-responder based on
@@ -156,16 +159,23 @@ is up:
 
 ### 4. Special keys row and accessory
 
-The special keys row (`specialKeysRow` in `InputBar`) stays where it is —
-persistently above the InputBar, visible whether the keyboard is up or
-down. The user wanted Esc/Ctrl/⌃C reachable without summoning the
-keyboard (real workflow: poking at a running process), so we do **not**
-move it to `inputAccessoryView`-only.
+The special keys row (`specialKeysRow` in `InputBar`) is always reachable
+without summoning the soft keyboard — the user often needs Esc / ⌃C /
+arrows while watching a running process. We do **not** move it to
+`inputAccessoryView`-only (which would hide it when the keyboard is down).
 
-In `.direct` mode, the row is still shown, anchored to the bottom of the
-screen above the soft keyboard (when keyboard is up) or above the home
-indicator (when keyboard is down). Same byte-array `CustomKey` plumbing
-sends to the active PTY.
+Its position depends on mode:
+
+- **`.buffered` mode** (current): horizontal scroll row pinned above the
+  text-field row. Two rows total in the InputBar stack.
+- **`.direct` mode**: the row moves down into the middle slot of the now
+  single-row InputBar (where the text field used to sit), flanked by the
+  keyboard button on the left and Mic/Paperclip on the right. The
+  horizontal-scroll geometry, sizing and `CustomKey` plumbing are
+  unchanged — only the parent slot changes.
+
+Same byte-array `CustomKey` plumbing sends to the active PTY in both
+modes.
 
 ### 5. Custom snippets and macro keys
 
@@ -227,7 +237,7 @@ with finger velocity). Premium feel, larger lift, deferred from v1.
 | `Models/AppState.swift` | Add `inputModes: [WarmKey: InputMode]` + `inputMode(for:)`, `toggleInputMode(for:)`. Default-resolves per session type. |
 | `Views/TerminalHostView.swift` (setup) | Configure SwiftTerm's internal scrollback buffer to 10,000 lines during `TerminalView` init. |
 | `Views/TerminalHostView.swift` | Drop `NoFocusTerminalView`. New `directInputActive` binding drives `canBecomeFirstResponder`, `isScrollEnabled`, `pan` recognizer touch-count, two-finger pan recognizer wiring. |
-| `Views/InputBar.swift` | Long-press on keyboard toggle button → `appState.toggleInputMode(...)`. Collapse text-field area when `.direct`. Keep special-keys row visible in both. |
+| `Views/InputBar.swift` | Long-press on keyboard toggle button → `appState.toggleInputMode(...)`. When mode is `.direct`: hide text field + trailing-send entirely; move `specialKeysRow` into the middle slot of a single-row layout. Mic stays but routes dictated bytes directly to PTY. Buffered mode unchanged. |
 | `Views/DrawerListView.swift` | Auto-collapse `CapsuleTitleBar` when `keyboard.height > 0`. Drop `ScrollbackWheelOverlay` reference. |
 | `Views/ScrollbackWheelOverlay.swift` | **Delete.** |
 | `Views/TerminalScrollHaptics.swift` | **New.** UIScrollViewDelegate proxy that converts `contentOffset` changes into row-tick + velocity-tier haptics. Attaches to the underlying `TerminalView`. |
@@ -259,10 +269,7 @@ with finger velocity). Premium feel, larger lift, deferred from v1.
 
 ## Open Questions
 
-- Should the long-press detection happen on touch-down + 300ms hold, or
-  on iOS's standard 0.5s `UILongPressGestureRecognizer`? 300ms feels
-  snappier but increases false-triggers. Default to 0.45s (standard
-  feel) unless dogfooding reveals it's too slow.
-- Should the InputBar text field be **hidden** in `.direct` mode or
-  **collapsed to a thin pill** showing the active-mode label? Pill is
-  more discoverable but eats vertical space.
+_(Resolved during brainstorm: long-press uses the iOS-standard
+`UILongPressGestureRecognizer` default duration (~0.5s); direct-mode
+InputBar collapses to a single row with the special-keys scroll in the
+middle slot — no pill, no text field.)_
