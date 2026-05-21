@@ -117,13 +117,15 @@ TmuxMobile/
 │   ├── SSHClient.swift          Citadel wrapper + shell-arg quoting
 │   └── TmuxMobileClient.swift   high-level get / history / send + JSON
 ├── Views/
-│   ├── DrawerListView.swift     session list + inline drawer that expands a tapped row
+│   ├── DrawerListView.swift     home grid ↔ active terminal routing (spec § 8)
+│   ├── SessionGridView.swift    zero-gutter LazyVGrid + pinch-resize (spec § 8)
+│   ├── SessionCard.swift        per-entry grid card: name chip + ⋯ menu + thumbnail + drag-to-reorder
+│   ├── TerminalThumbnailView.swift  4pt Menlo fallback render for cold tmux cards
 │   ├── TerminalHostView.swift   SwiftTerm bridge + PTY plumbing (direct first-responder per spec § 1)
 │   ├── InputBar.swift           keyboard toggle + special-keys row (direct typing into PTY per spec § 4)
+│   ├── CapsuleTitleBar.swift    capsule chrome: ⇆ swap + name + popup-toggle (spec § 7)
 │   ├── CapsulePaperclipButton.swift  floating 📎 chrome for file upload (spec § 4b)
 │   ├── InputTextView.swift      UITextView wrapper (orphan after P1; deletion deferred)
-│   ├── ArcSwitcherOverlay.swift left-edge swipe to swap warm sessions
-│   ├── ArcSwitcherModel.swift   state for the arc switcher
 │   ├── ScrollWheelOverlay.swift     right-edge summon to scroll wheel (spec § 2)
 │   ├── ScrollWheelMath.swift        velocity-tier + line-per-pt + inertia math
 │   ├── TmuxOlderHistoryPill.swift   load 1k more lines from tmux capture-pane
