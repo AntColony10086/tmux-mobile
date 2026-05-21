@@ -56,6 +56,7 @@
 		C3333B474ADB52F4AD047381 /* BrowserState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B248DFA08331F2E1726DC12 /* BrowserState.swift */; };
 		C5C46ACC9823A33B6698FFAA /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A001477A3BC65746574B1041 /* Haptics.swift */; };
 		C6D773D9ADA2F08710A40A03 /* TmuxMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17C7275396DE61D1774AF1C3 /* TmuxMobileApp.swift */; };
+		CCF20327B7C168CAE1754E45 /* BrowserSurfaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15367B840021426CCF930FE3 /* BrowserSurfaceView.swift */; };
 		D3A4795D78F23ACAFAF12E75 /* SettingsInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC6A0B47342162598DC4A850 /* SettingsInputView.swift */; };
 		D7E89D2244B5DAA5F36E20B1 /* SettingsAdvancedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 438011AF6BEF3A6A96C1996F /* SettingsAdvancedView.swift */; };
 		D944E7B5FCAE326578E3E6D1 /* TerminalSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D76A015631470F92623FAA09 /* TerminalSession.swift */; };
@@ -81,6 +82,7 @@
 		0C96D5838BB3EFE3CBB433FC /* WarmKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarmKey.swift; sourceTree = "<group>"; };
 		0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHClient.swift; sourceTree = "<group>"; };
 		0E4D1C5DCFA7AE4518A7782B /* DrawerListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerListView.swift; sourceTree = "<group>"; };
+		15367B840021426CCF930FE3 /* BrowserSurfaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSurfaceView.swift; sourceTree = "<group>"; };
 		17C7275396DE61D1774AF1C3 /* TmuxMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxMobileApp.swift; sourceTree = "<group>"; };
 		1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizer.swift; sourceTree = "<group>"; };
 		21C46632D00D1334D5C13D1C /* TmuxPreviewPoller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxPreviewPoller.swift; sourceTree = "<group>"; };
@@ -168,6 +170,7 @@
 			isa = PBXGroup;
 			children = (
 				A643FAEC5D7D11B9207C781C /* BottomCreateButton.swift */,
+				15367B840021426CCF930FE3 /* BrowserSurfaceView.swift */,
 				CA641F7B8F9812A764B03276 /* CapsulePaperclipButton.swift */,
 				26894958AD4D113F05986265 /* CapsuleTitleBar.swift */,
 				7B01BA799F90D55E44237D2D /* ConnectionStatusBar.swift */,
@@ -382,6 +385,7 @@
 				A71263E6E16EE4137119655E /* BottomCreateButton.swift in Sources */,
 				AC7112CD7A10C4598AEB30F5 /* BrowserSession.swift in Sources */,
 				C3333B474ADB52F4AD047381 /* BrowserState.swift in Sources */,
+				CCF20327B7C168CAE1754E45 /* BrowserSurfaceView.swift in Sources */,
 				82F28F59A3D6DB374D669074 /* CacheJanitor.swift in Sources */,
 				538157665FA0907053E725C3 /* CapsulePaperclipButton.swift in Sources */,
 				16BE03A3C9DC2BAFB2FB6D98 /* CapsuleTitleBar.swift in Sources */,
