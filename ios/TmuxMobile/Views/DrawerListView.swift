@@ -19,10 +19,16 @@ struct DrawerListView: View {
         appState.activeKey
     }
 
-    /// Unified entries: tmux first (server order), then direct (creation order).
+    /// Unified entries: tmux first (server order), then direct, then browser.
     private var entries: [DrawerEntry] {
         appState.sessions.map(DrawerEntry.tmux) +
-            appState.directShells.map(DrawerEntry.direct)
+            appState.directShells.map(DrawerEntry.direct) +
+            appState.browserSessions.map(DrawerEntry.browser)
+    }
+
+    private var isBrowserActive: Bool {
+        if case .browser = appState.activeKey { return true }
+        return false
     }
 
     /// Display name for the capsule title bar (driven by displayKey, so it
@@ -131,6 +137,12 @@ struct DrawerListView: View {
                     appState.directShells[idx].name = newName
                 }
             }
+        case .browser(let b):
+            NameInputSheet(title: "Rename \(b.name)", initial: b.name, actionLabel: "Rename") { newName in
+                if let idx = appState.browserSessions.firstIndex(where: { $0.id == b.id }) {
+                    appState.browserSessions[idx].name = newName
+                }
+            }
         }
     }
 
@@ -158,6 +170,15 @@ struct DrawerListView: View {
                 },
                 secondaryButton: .cancel()
             )
+        case .browser(let b):
+            return Alert(
+                title: Text("Remove browser?"),
+                message: Text("This removes the file browser \u{201C}\(b.name)\u{201D} from the drawer."),
+                primaryButton: .destructive(Text("Remove")) {
+                    appState.removeBrowserSession(id: b.id)
+                },
+                secondaryButton: .cancel()
+            )
         }
     }
 
@@ -173,6 +194,12 @@ struct DrawerListView: View {
                 if let popupTerminal = appState.popupTerminal {
                     PopupTerminalView(terminal: popupTerminal)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if case .browser(let id) = appState.activeKey {
+                    NavigationStack {
+                        BrowserSurfaceView(sessionId: id)
+                    }
+                    .background(Color(.systemBackground))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     TerminalHostsZStack(
                         activationOrder: appState.activationOrder,
@@ -196,18 +223,20 @@ struct DrawerListView: View {
             .animation(.spring(response: 0.38, dampingFraction: 0.85), value: appState.popupTerminal != nil)
             .gesture(swipeDownToDismiss)
             .gesture(pinchToDismiss)
-            InputBar()
+            if !isBrowserActive {
+                InputBar()
+            }
         }
         .padding(.bottom, keyboard.height)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .animation(.easeOut(duration: 0.22), value: keyboard.height)
         .overlay(alignment: .trailing) {
-            if appState.popupTerminal == nil {
+            if appState.popupTerminal == nil && !isBrowserActive {
                 ScrollWheelOverlay()
             }
         }
         .overlay(alignment: .leading) {
-            if appState.popupTerminal == nil {
+            if appState.popupTerminal == nil && !isBrowserActive {
                 VoicePushToTalkOverlay()
             }
         }

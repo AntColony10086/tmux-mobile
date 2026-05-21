@@ -76,7 +76,21 @@ struct SessionCard: View {
 
     @ViewBuilder
     private var thumbnailContent: some View {
-        if appState.warmTerminals[entry.id] != nil {
+        if case .browser(let session) = entry {
+            // Browser: no warm/cold distinction — always show folder icon + path
+            VStack(spacing: 6) {
+                Image(systemName: "folder.fill")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.tint)
+                Text(session.startingPath)
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if appState.warmTerminals[entry.id] != nil {
             // Warm: live SwiftTerm view is layered separately by
             // DrawerListView via matchedGeometryEffect. Render only the
             // background placeholder; the real view appears in this
@@ -103,13 +117,18 @@ struct SessionCard: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .browser:
+                EmptyView()  // unreachable — handled above
             }
         }
     }
 
     private var statusColor: Color {
+        if case .browser = entry {
+            return .blue  // browser sessions are always "active" (folder-blue dot)
+        }
         if appState.warmTerminals[entry.id] != nil {
-            return .yellow  // warm/active
+            return .yellow  // warm/active terminal
         }
         return .gray  // cold
     }

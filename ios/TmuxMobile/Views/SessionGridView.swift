@@ -19,7 +19,8 @@ struct SessionGridView: View {
 
     private var entries: [DrawerEntry] {
         let raw = appState.sessions.map(DrawerEntry.tmux) +
-                  appState.directShells.map(DrawerEntry.direct)
+                  appState.directShells.map(DrawerEntry.direct) +
+                  appState.browserSessions.map(DrawerEntry.browser)
         let order = appState.config.cardOrder
         if order.isEmpty { return raw }
         let orderMap = Dictionary(uniqueKeysWithValues:
