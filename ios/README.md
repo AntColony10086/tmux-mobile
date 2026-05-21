@@ -118,9 +118,10 @@ TmuxMobile/
 │   └── TmuxMobileClient.swift   high-level get / history / send + JSON
 ├── Views/
 │   ├── DrawerListView.swift     session list + inline drawer that expands a tapped row
-│   ├── TerminalHostView.swift   SwiftTerm bridge + PTY plumbing
-│   ├── InputBar.swift           text field + special-keys row + hold-to-talk mic + send
-│   ├── InputTextView.swift      UITextView wrapper used by InputBar
+│   ├── TerminalHostView.swift   SwiftTerm bridge + PTY plumbing (direct first-responder per spec § 1)
+│   ├── InputBar.swift           keyboard toggle + special-keys row (direct typing into PTY per spec § 4)
+│   ├── CapsulePaperclipButton.swift  floating 📎 chrome for file upload (spec § 4b)
+│   ├── InputTextView.swift      UITextView wrapper (orphan after P1; deletion deferred)
 │   ├── ArcSwitcherOverlay.swift left-edge swipe to swap warm sessions
 │   ├── ArcSwitcherModel.swift   state for the arc switcher
 │   ├── ScrollbackWheelOverlay.swift right-edge swipe to scroll the terminal
