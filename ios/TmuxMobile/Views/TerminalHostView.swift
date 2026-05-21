@@ -27,14 +27,13 @@ struct TerminalHostView: UIViewRepresentable {
         // Keep iOS taps from being forwarded as mouse-button events to
         // tmux (which would compete with our own scrollback wheel input).
         view.allowMouseReporting = false
-        // SwiftTerm.TerminalView is a UIScrollView subclass. Disable its
-        // built-in scrolling so the wheel overlay above can handle the
-        // right-edge swipe without conflicting with the inner pan
-        // recognizer. SwiftTerm doesn't use contentOffset for scrollback
-        // (that lives in the terminal buffer), so this is a no-op for
-        // display.
-        view.isScrollEnabled = false
-        view.panGestureRecognizer.isEnabled = false
+        // SwiftTerm.TerminalView is a UIScrollView subclass. Enable scroll
+        // so the wheel can drive contentOffset programmatically; direct
+        // one-finger pan stays off so the wheel is the only scroll input.
+        view.isScrollEnabled = true
+        view.panGestureRecognizer.isEnabled = false   // wheel drives contentOffset; no direct pan
+        // 10,000-line local buffer (spec § 2)
+        view.changeScrollback(10_000)
         view.font = UIFont(name: "Menlo-Regular", size: 13)
             ?? UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
 
