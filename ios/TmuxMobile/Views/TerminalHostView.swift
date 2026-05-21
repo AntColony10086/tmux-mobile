@@ -2,17 +2,6 @@ import SwiftUI
 import SwiftTerm
 import UIKit
 
-/// SwiftTerm subclass that refuses to become first responder. Taps on the
-/// terminal area otherwise hand focus to SwiftTerm (which conforms to
-/// UIKeyInput) and the system summons the soft keyboard — the InputBar's
-/// own text view, where the user actually types, loses focus and the
-/// keyboard appears unexpectedly. Blocking responder transitions here
-/// keeps focus pinned on InputBar at all times.
-private final class NoFocusTerminalView: TerminalView {
-    override var canBecomeFirstResponder: Bool { false }
-    override func becomeFirstResponder() -> Bool { false }
-}
-
 /// SwiftUI host for `SwiftTerm.TerminalView`, attached to a `TerminalSession`.
 ///
 /// On first layout, the coordinator kicks off the SSH PTY at the measured
@@ -27,7 +16,7 @@ struct TerminalHostView: UIViewRepresentable {
     let isActive: Bool
 
     func makeUIView(context: Context) -> TerminalView {
-        let view = NoFocusTerminalView()
+        let view = TerminalView()
         view.terminalDelegate = context.coordinator
         view.backgroundColor = .black
         view.layer.backgroundColor = UIColor.black.cgColor
@@ -63,9 +52,15 @@ struct TerminalHostView: UIViewRepresentable {
             view.feed(byteArray: bytes[...])
         }
 
-        // No first-responder for TerminalView — the InputBar's TextView
-        // owns first responder so the user can tap to position the caret
-        // even when the soft keyboard is hidden.
+        // Wire focus-request callbacks so the InputBar keyboard button can
+        // drive first-responder on this terminal view (Task 8).
+        session.requestFocus = { [weak view] in
+            _ = view?.becomeFirstResponder()
+        }
+        session.requestUnfocus = { [weak view] in
+            _ = view?.resignFirstResponder()
+        }
+
         return view
     }
 
