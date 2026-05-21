@@ -181,6 +181,8 @@ struct DrawerListView: View {
                     .padding(.top, 56)  // sits below capsuleAndChrome
             }
             .animation(.spring(response: 0.38, dampingFraction: 0.85), value: appState.popupTerminal != nil)
+            .gesture(swipeDownToDismiss)
+            .gesture(pinchToDismiss)
             InputBar()
         }
         .padding(.bottom, keyboard.height)
@@ -194,6 +196,35 @@ struct DrawerListView: View {
         .overlay(alignment: .topTrailing) {
             ArcSwitcherOverlay()
         }
+    }
+
+    // MARK: - Dismiss gestures (terminal area only, not InputBar)
+
+    private var swipeDownToDismiss: some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .local)
+            .onEnded { value in
+                let dy = value.translation.height
+                let dx = value.translation.width
+                // Vertical-dominant downward drag past 80pt
+                guard dy > 80, dy > abs(dx) * 2.5 else { return }
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.78)) {
+                    appState.collapseToList()
+                }
+                let h = UIImpactFeedbackGenerator(style: .medium)
+                h.impactOccurred()
+            }
+    }
+
+    private var pinchToDismiss: some Gesture {
+        MagnificationGesture(minimumScaleDelta: 0.1)
+            .onEnded { scale in
+                guard scale < 0.7 else { return }
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.78)) {
+                    appState.collapseToList()
+                }
+                let h = UIImpactFeedbackGenerator(style: .medium)
+                h.impactOccurred()
+            }
     }
 
     @ViewBuilder
