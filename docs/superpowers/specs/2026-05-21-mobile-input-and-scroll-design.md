@@ -230,11 +230,62 @@ Mode-toggle haptics (long-press keyboard button):
 (low-amplitude `CHHapticEngine` continuous event whose intensity scales
 with finger velocity). Premium feel, larger lift, deferred from v1.
 
+### 7. Last-used session quick-swap
+
+A common pattern: ping-pong between two sessions (e.g. read logs on
+`server-a`, run command on `server-b`, repeat). Cmd-Tab on desktop.
+Today this requires opening the ArcSwitcher each time.
+
+Add a **left-side button on `CapsuleTitleBar`**, mirroring the existing
+right-side popup-toggle. Glyph: `arrow.left.arrow.right` ("⇆") — chosen
+over `arrow.uturn.backward` ("↩") because it conveys *toggle between
+two*, not a one-way back.
+
+```
+Before:        [Display Name─────────] [⌥ popup-toggle (tmux only)]
+After:   [⇆]   [Display Name─────────] [⌥ popup-toggle (tmux only)]
+```
+
+State and logic — additive to `AppState`:
+
+```swift
+var previousActiveKey: WarmKey? = nil
+
+func enter(_ key: WarmKey) {
+    guard warmTerminals[key] != nil else { return }
+    ...
+    if let current = activeKey, current != key {
+        previousActiveKey = current
+    }
+    activeKey = key
+}
+
+func swapToPrevious() {
+    guard let prev = previousActiveKey,
+          warmTerminals[prev] != nil else { return }
+    enter(prev)   // re-enters: previousActiveKey now points back, enabling ping-pong
+}
+```
+
+Cleanup invariants (must hold to avoid pointing at a dead session):
+
+- `deactivate(key)` — if `previousActiveKey == key`, set to `nil`.
+- `killSession(id)` and `removeDirectShell(id)` — same.
+- `collapseToList()` — leaves `previousActiveKey` intact (user might
+  drop to list and want to come back).
+
+Visibility: the `⇆` button is hidden when `previousActiveKey == nil`
+or when its target is no longer warm. Haptic: `.commit` on tap, same
+as the right-side toggle.
+
+This piggybacks on `AppState`'s existing observability — no new model
+plumbing needed.
+
 ## Implementation Sketch (file-level)
 
 | File | Change |
 |---|---|
-| `Models/AppState.swift` | Add `inputModes: [WarmKey: InputMode]` + `inputMode(for:)`, `toggleInputMode(for:)`. Default-resolves per session type. |
+| `Models/AppState.swift` | Add `inputModes: [WarmKey: InputMode]` + `inputMode(for:)`, `toggleInputMode(for:)`. Default-resolves per session type. Add `previousActiveKey: WarmKey?`, populate in `enter(_:)`, expose `swapToPrevious()`. Clear it on `deactivate` / `killSession` / `removeDirectShell` when the dead key matches. |
 | `Views/TerminalHostView.swift` (setup) | Configure SwiftTerm's internal scrollback buffer to 10,000 lines during `TerminalView` init. |
 | `Views/TerminalHostView.swift` | Drop `NoFocusTerminalView`. New `directInputActive` binding drives `canBecomeFirstResponder`, `isScrollEnabled`, `pan` recognizer touch-count, two-finger pan recognizer wiring. |
 | `Views/InputBar.swift` | Long-press on keyboard toggle button → `appState.toggleInputMode(...)`. When mode is `.direct`: hide text field + trailing-send entirely; move `specialKeysRow` into the middle slot of a single-row layout. Mic stays but routes dictated bytes directly to PTY. Buffered mode unchanged. |
@@ -244,6 +295,7 @@ with finger velocity). Premium feel, larger lift, deferred from v1.
 | `Views/TmuxOlderHistoryPill.swift` | **New.** Top-of-terminal overlay that appears when `contentOffset.y ≤ 0` in a tmux session; tap loads ~1000 more lines via `capture-pane`. |
 | `Networking/TerminalSession.swift` | `fetchOlderHistory(lines:)` — calls `tmux capture-pane -p -S -<start> -E -<end>` and emits the bytes into the existing `onBytes` stream so SwiftTerm renders them at the top of its buffer. |
 | `Views/SettingsView.swift` | New section "Snippets & Macros" with the four entry templates (Snippet / Tmux Prefix / Ctrl combo / Raw bytes). |
+| `Views/CapsuleTitleBar.swift` | Add a leading-side `⇆` button bound to `swapToPrevious()`. Visible only when `previousActiveKey` is set + warm. Same `.commit` haptic + same 32×32 hit target as the trailing popup button. |
 
 ## Out of Scope (v1)
 
@@ -258,7 +310,8 @@ with finger velocity). Premium feel, larger lift, deferred from v1.
 
 - **Unit:** `AppState.inputMode(for:)` default-resolution + toggle
   semantics; `CustomKey` encoder for snippet/Tmux-prefix/Ctrl-combo/raw
-  templates.
+  templates; `previousActiveKey` ping-pong invariant across two
+  `enter()` calls, and that it's cleared on `deactivate` of the target.
 - **Integration:** TerminalSession `fetchOlderHistory` round-trip with a
   recorded tmux server (existing `SSHTmuxClient` test harness).
 - **Manual / device:** mode toggle persistence across session switches;
