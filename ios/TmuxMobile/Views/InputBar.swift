@@ -41,10 +41,9 @@ final class KeyboardObserver: ObservableObject {
 /// Persistent docked input bar for the live terminal.
 ///
 /// Layout:
-///   - Optional voice strip (only while recording)
 ///   - Horizontal scroll of user-configurable special keys (Esc, Tab, Ctrl,
 ///     arrows, ⌃C, ⌃D, ⌃Z, etc.), sent as raw bytes to the active PTY.
-///   - Bottom row: [keyboard toggle] [InputTextView] [Mic] [Attach/Send]
+///   - Bottom row: [keyboard toggle] [InputTextView] [Attach/Send]
 ///     where the trailing button morphs between 📎 (when inputText is empty,
 ///     tap = file picker, long-press = transfer menu) and ✈️ (send text).
 ///
@@ -53,15 +52,8 @@ final class KeyboardObserver: ObservableObject {
 /// keyboard button alone controls whether the soft keyboard appears.
 struct InputBar: View {
     @Environment(AppState.self) private var appState
-    @State private var speech = SpeechRecognizer()
     @State private var cursorPosition: Int = 0
     @State private var keyboardVisible: Bool = false
-    /// Length of the last seen speech transcript. Used to fire a light
-    /// haptic exactly when the transcript GROWS (i.e. a new character /
-    /// word was recognised) — not on shrinkage (mid-recognition revisions
-    /// or the `""` reset that `speech.start()` does at the top of a new
-    /// session).
-    @State private var lastTranscriptCount: Int = 0
 
     @State private var showFileImporter: Bool = false
     @State private var showTransferMenu: Bool = false
@@ -84,29 +76,12 @@ struct InputBar: View {
     var body: some View {
         @Bindable var bindableAppState = appState
         VStack(spacing: 0) {
-            if speech.isRecording {
-                voiceStrip
-            }
             Divider()
             specialKeysRow
             Divider()
             HStack(alignment: .bottom, spacing: 8) {
                 keyboardToggleButton
                 textFieldArea(bindable: $bindableAppState.inputText)
-
-                MicButton(
-                    enabled: appState.targetTerminal != nil,
-                    isRecording: speech.isRecording,
-                    onStart: { Task { await speech.start(locale: appState.config.speechLocale) } },
-                    onEnd: {
-                        let final = speech.transcript
-                        speech.stop()
-                        if !final.isEmpty {
-                            insertAtCursor(final)
-                        }
-                    },
-                    onCancel: { speech.cancel() }
-                )
 
                 TrailingActionButton(
                     mode: appState.inputText.isEmpty ? .file : .send,
@@ -162,18 +137,6 @@ struct InputBar: View {
                 Label("Save \(idURL.url.lastPathComponent)", systemImage: "square.and.arrow.up")
                     .padding()
             }
-        }
-        .onChange(of: speech.transcript) { _, newValue in
-            let newCount = newValue.count
-            if newCount > lastTranscriptCount {
-                // Recognised a new character (or more). Fire a light
-                // tactile tick so the user feels the recognition catching
-                // up with their voice in real time. Tap (not soft) so it's
-                // actually noticeable on iPhone over the surrounding hand
-                // tension of holding the mic button.
-                Haptics.tap()
-            }
-            lastTranscriptCount = newCount
         }
         .disabled(appState.arcPreviewKey != nil)
     }
@@ -401,75 +364,10 @@ struct InputBar: View {
         cursorPosition = pos + (toInsert as NSString).length
     }
 
-    private var voiceStrip: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "waveform").foregroundStyle(.red)
-            Text(speech.transcript.isEmpty ? "Listening…" : speech.transcript)
-                .font(.caption)
-                .lineLimit(1)
-                .truncationMode(.head)
-            Spacer()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-        .background(Color.red.opacity(0.08))
-    }
-
     private func send() {
         Haptics.commit()
         appState.sendInputToActiveTerminal()
         cursorPosition = 0
-    }
-}
-
-private struct MicButton: View {
-    let enabled: Bool
-    let isRecording: Bool
-    let onStart: () -> Void
-    let onEnd: () -> Void
-    let onCancel: () -> Void
-
-    @State private var isPressed = false
-
-    var body: some View {
-        Image(systemName: isRecording ? "mic.fill" : "mic")
-            .font(.system(size: 22))
-            .foregroundStyle(buttonForeground)
-            .frame(width: 40, height: 40)
-            .background(Circle().fill(isRecording ? Color.red.opacity(0.15) : Color.clear))
-            .contentShape(Rectangle())
-            .gesture(
-                LongPressGesture(minimumDuration: 0.05)
-                    .sequenced(before: DragGesture(minimumDistance: 0))
-                    .onChanged { state in
-                        switch state {
-                        case .second(true, _):
-                            if !isPressed && enabled {
-                                isPressed = true
-                                Haptics.commit()
-                                onStart()
-                            }
-                        default:
-                            break
-                        }
-                    }
-                    .onEnded { _ in
-                        if isPressed {
-                            Haptics.commit()
-                            onEnd()
-                            isPressed = false
-                        }
-                    }
-            )
-            .opacity(enabled ? 1 : 0.35)
-            .allowsHitTesting(enabled)
-            .accessibilityLabel(isRecording ? "Recording — release to insert transcript" : "Hold to dictate")
-            .accessibilityAddTraits(.isButton)
-    }
-
-    private var buttonForeground: Color {
-        if !enabled { return .gray }
-        return isRecording ? .red : .primary
     }
 }
 
