@@ -356,6 +356,11 @@ struct DrawerListView: View {
                 isPopupOpen: appState.popupTerminal != nil,
                 namespaceId: displayKey,
                 namespace: drawerNS,
+                canSwap: {
+                    guard let prev = appState.previousActiveKey else { return false }
+                    return appState.warmTerminals[prev] != nil
+                }(),
+                onTapSwap: { appState.swapToPrevious() },
                 onTapName: { appState.collapseToList() },
                 onTapToggle: {
                     if appState.popupTerminal == nil {

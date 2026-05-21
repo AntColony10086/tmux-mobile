@@ -16,12 +16,28 @@ struct CapsuleTitleBar: View {
     let isPopupOpen: Bool
     let namespaceId: WarmKey?
     let namespace: Namespace.ID
-
+    let canSwap: Bool
+    let onTapSwap: () -> Void
     let onTapName: () -> Void
     let onTapToggle: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
+            if canSwap {
+                Button {
+                    Haptics.commit()
+                    onTapSwap()
+                } label: {
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .accessibilityLabel("Switch to previous session")
+                .transition(.scale.combined(with: .opacity))
+            }
+
             Text(displayName)
                 .font(.subheadline.weight(.medium))
                 .lineLimit(1)
@@ -61,6 +77,7 @@ struct CapsuleTitleBar: View {
         )
         .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
         .animation(.easeInOut(duration: 0.18), value: isPopupOpen)
+        .animation(.easeInOut(duration: 0.18), value: canSwap)
     }
 }
 
