@@ -278,21 +278,32 @@ struct VoicePushToTalkOverlay: View {
             anchor = nil
             armStartTime = nil
         }
-        if phase == .engagedVoice {
+        switch phase {
+        case .engagedVoice:
             speech.stop()
-            // T6 will add directional routing; for now, all releases go to review
-            // except in cancel/send zones — those just dismiss for now (T6 handles them).
             switch currentZone {
+            case .send:
+                // Direct commit — no review. Transcript types to PTY immediately.
+                let text = speech.transcript
+                if !text.isEmpty {
+                    commitToActiveTerminal(text)
+                }
+                phase = .dismissed
             case .edit, .middle:
+                // Open review with transcript pre-filled.
                 editorText = speech.transcript
                 phase = .reviewing
                 editorFocused = true
-            case .send, .cancel:
-                // T6 will implement send-commit and cancel-discard.
-                // For T5, just dismiss without committing.
+                let h = UIImpactFeedbackGenerator(style: .light)
+                h.impactOccurred()
+            case .cancel:
+                // Discard the transcript entirely.
                 phase = .dismissed
+                editorText = ""
+                let h = UIImpactFeedbackGenerator(style: .soft)
+                h.impactOccurred()
             }
-        } else {
+        default:
             phase = .dismissed
         }
         currentZone = .middle
