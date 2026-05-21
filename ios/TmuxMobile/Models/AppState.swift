@@ -92,8 +92,6 @@ final class AppState {
         popupTerminal ?? activeTerminal
     }
 
-    /// Composition state for the input bar. Bound to its text field.
-    var inputText: String = ""
     /// True iff the settings sheet is currently shown.
     var showSettings: Bool = false
 
@@ -496,26 +494,6 @@ final class AppState {
         popupTerminal?.close()
         popupTerminal = nil
         popupActiveForTmuxId = nil
-    }
-
-    // MARK: - Input bar
-
-    /// Send the composed `inputText` into the active terminal's PTY.
-    /// Optionally appends a newline (per `config.autoEnter`). Clears the
-    /// field after the bytes have been dispatched. No-op (and preserves the
-    /// composition) if there's no active terminal, the terminal isn't ready
-    /// yet, or the text is empty.
-    func sendInputToActiveTerminal() {
-        guard let t = targetTerminal, t.isReady, !inputText.isEmpty else { return }
-        // Use CR (0x0D), not LF — CR is what the Enter key sends, and the PTY
-        // line discipline maps it to "submit". LF on a raw PTY shows up as a
-        // bare newline inside whatever's running (shell, vim, ssh, ...).
-        let payload = config.autoEnter ? inputText + "\r" : inputText
-        t.write(ArraySlice(Array(payload.utf8)))
-        inputText = ""
-        // Composed input is most likely bound for the shell — clear the
-        // scrollback flag so the next gesture re-enters copy-mode.
-        inScrollback = false
     }
 
     // MARK: - App lifecycle

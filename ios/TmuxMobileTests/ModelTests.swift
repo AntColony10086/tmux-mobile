@@ -71,7 +71,7 @@ final class ModelTests: XCTestCase {
         // config still loads cleanly with that legacy field present.
         let json = """
         {"host":"x","port":22,"username":"u","historyTail":2000,
-         "speechLocale":"en-US","autoEnter":true,"autoScrollToBottom":false,
+         "speechLocale":"en-US","autoScrollToBottom":false,
          "inputBarMode":{"kind":"docked"}}
         """
         let data = json.data(using: .utf8)!
@@ -107,7 +107,7 @@ final class ModelTests: XCTestCase {
     func testConnectionConfigDecoderHandlesMissingGridFields() throws {
         let json = """
         {"host":"h","port":22,"username":"u","historyTail":2000,
-         "speechLocale":"en-US","autoEnter":true,"autoScrollToBottom":false,
+         "speechLocale":"en-US","autoScrollToBottom":false,
          "maxWarmSessions":3,"inputBarKeys":[]}
         """
         let data = json.data(using: .utf8)!

@@ -46,7 +46,6 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
     /// History tail count for initial fetch (e.g. 2000).
     var historyTail: Int
     var speechLocale: String
-    var autoEnter: Bool
     /// When true, the conversation view auto-scrolls to the bottom whenever new
     /// lines arrive (only if the user is already at the bottom). When false,
     /// the user must tap the "↓ N new lines" pill to follow. Default: off.
@@ -98,7 +97,6 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         username: "",
         historyTail: 2000,
         speechLocale: "en-US",
-        autoEnter: true,
         autoScrollToBottom: false,
         maxWarmSessions: 3,
         inputBarKeys: defaultInputBarKeys,
@@ -139,7 +137,6 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         username = (try? c.decode(String.self, forKey: .username)) ?? d.username
         historyTail = (try? c.decode(Int.self, forKey: .historyTail)) ?? d.historyTail
         speechLocale = (try? c.decode(String.self, forKey: .speechLocale)) ?? d.speechLocale
-        autoEnter = (try? c.decode(Bool.self, forKey: .autoEnter)) ?? d.autoEnter
         autoScrollToBottom = (try? c.decode(Bool.self, forKey: .autoScrollToBottom)) ?? d.autoScrollToBottom
         maxWarmSessions = (try? c.decode(Int.self, forKey: .maxWarmSessions)) ?? d.maxWarmSessions
         inputBarKeys = (try? c.decode([CustomKey].self, forKey: .inputBarKeys)) ?? d.inputBarKeys
@@ -148,7 +145,7 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
     }
 
     init(host: String, port: Int, username: String, historyTail: Int,
-         speechLocale: String, autoEnter: Bool, autoScrollToBottom: Bool,
+         speechLocale: String, autoScrollToBottom: Bool,
          maxWarmSessions: Int, inputBarKeys: [CustomKey],
          gridColumns: Int, cardOrder: [String]) {
         self.host = host
@@ -156,7 +153,6 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         self.username = username
         self.historyTail = historyTail
         self.speechLocale = speechLocale
-        self.autoEnter = autoEnter
         self.autoScrollToBottom = autoScrollToBottom
         self.maxWarmSessions = maxWarmSessions
         self.inputBarKeys = inputBarKeys
