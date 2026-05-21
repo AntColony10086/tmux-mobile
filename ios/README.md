@@ -124,7 +124,9 @@ TmuxMobile/
 │   ├── InputTextView.swift      UITextView wrapper (orphan after P1; deletion deferred)
 │   ├── ArcSwitcherOverlay.swift left-edge swipe to swap warm sessions
 │   ├── ArcSwitcherModel.swift   state for the arc switcher
-│   ├── ScrollbackWheelOverlay.swift right-edge swipe to scroll the terminal
+│   ├── ScrollWheelOverlay.swift     right-edge summon to scroll wheel (spec § 2)
+│   ├── ScrollWheelMath.swift        velocity-tier + line-per-pt + inertia math
+│   ├── TmuxOlderHistoryPill.swift   load 1k more lines from tmux capture-pane
 │   ├── SettingsView.swift       host/port/user/password + speech locale + test
 │   └── ConnectionStatusBar.swift offline banner
 ├── Voice/
