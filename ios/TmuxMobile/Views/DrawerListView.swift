@@ -327,6 +327,10 @@ struct DrawerListView: View {
                     .opacity(keyboard.height > 0 ? 0 : 1)
                     .animation(.spring(response: 0.28, dampingFraction: 0.82), value: keyboard.height > 0)
             }
+            .overlay(alignment: .top) {
+                TmuxOlderHistoryPill()
+                    .padding(.top, 56)  // sits below capsuleAndChrome
+            }
             .animation(.spring(response: 0.38, dampingFraction: 0.85), value: appState.popupTerminal != nil)
             InputBar()
         }
