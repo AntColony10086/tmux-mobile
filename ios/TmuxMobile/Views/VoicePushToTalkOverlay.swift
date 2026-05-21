@@ -52,6 +52,8 @@ struct VoicePushToTalkOverlay: View {
         }
         .animation(.spring(response: 0.20, dampingFraction: 0.82),
                    value: phase != .dismissed)
+        .animation(.spring(response: 0.18, dampingFraction: 0.78),
+                   value: currentZone)
         .overlay(alignment: .leading) {
             // Always-present left-edge strip catches the summon gesture
             edgeStrip
@@ -76,6 +78,16 @@ struct VoicePushToTalkOverlay: View {
 
     @ViewBuilder
     private var speakingStateView: some View {
+        switch currentZone {
+        case .send:    sendZonePreview
+        case .edit:    editZonePreview
+        case .cancel:  cancelZonePreview
+        case .middle:  middleStateView
+        }
+    }
+
+    @ViewBuilder
+    private var middleStateView: some View {
         VStack(spacing: 24) {
             waveformBars
 
@@ -89,14 +101,65 @@ struct VoicePushToTalkOverlay: View {
             HStack {
                 Text("↑ 发送")
                     .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary.opacity(currentZone == .send ? 1 : 0.4))
+                    .foregroundStyle(.secondary.opacity(0.4))
                 Spacer()
                 Text("↓ 编辑")
                     .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary.opacity(currentZone == .edit ? 1 : 0.4))
+                    .foregroundStyle(.secondary.opacity(0.4))
             }
             .padding(.top, 12)
         }
+    }
+
+    @ViewBuilder
+    private var sendZonePreview: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "paperplane.fill")
+                .font(.system(size: 60, weight: .heavy))
+                .foregroundStyle(.tint)
+                .symbolEffect(.bounce, value: currentZone)
+            Text("发送")
+                .font(.system(size: 44, weight: .heavy))
+                .foregroundStyle(.primary)
+            if !speech.transcript.isEmpty {
+                Text(speech.transcript)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .padding(.horizontal, 32)
+            }
+        }
+        .padding(40)
+        .background(Color.green.opacity(0.18))
+    }
+
+    @ViewBuilder
+    private var editZonePreview: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "pencil.and.outline")
+                .font(.system(size: 60, weight: .heavy))
+                .foregroundStyle(.tint)
+                .symbolEffect(.bounce, value: currentZone)
+            Text("编辑")
+                .font(.system(size: 44, weight: .heavy))
+                .foregroundStyle(.primary)
+        }
+        .padding(40)
+        .background(Color.blue.opacity(0.18))
+    }
+
+    @ViewBuilder
+    private var cancelZonePreview: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "xmark.circle")
+                .font(.system(size: 50, weight: .semibold))
+                .foregroundStyle(.red)
+            Text("取消")
+                .font(.system(size: 28, weight: .semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(40)
+        .background(Color.red.opacity(0.12))
     }
 
     @ViewBuilder
@@ -162,19 +225,26 @@ struct VoicePushToTalkOverlay: View {
     }
 
     private func updateZone(from value: DragGesture.Value) {
-        let screenH = UIScreen.main.bounds.height
-        let topBand = screenH * 0.3
-        let bottomBand = screenH * 0.7
         let new: Zone
-        if value.location.y < topBand {
-            new = .send
-        } else if value.location.y > bottomBand {
-            new = .edit
+        // Cancel zone: swiped back leftward past the original anchor.
+        if let anchor, value.location.x < anchor.x - 20 {
+            new = .cancel
         } else {
-            new = .middle
+            let screenH = UIScreen.main.bounds.height
+            let topBand = screenH * 0.3
+            let bottomBand = screenH * 0.7
+            if value.location.y < topBand {
+                new = .send
+            } else if value.location.y > bottomBand {
+                new = .edit
+            } else {
+                new = .middle
+            }
         }
         if new != currentZone {
             currentZone = new
+            let h = UIImpactFeedbackGenerator(style: .light)
+            h.impactOccurred()
         }
     }
 }
