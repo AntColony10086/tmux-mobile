@@ -6,8 +6,6 @@ struct DrawerListView: View {
 
     @State private var showNewTmuxSheet = false
     @State private var showNewDirectShellSheet = false
-    @State private var renameTarget: DrawerEntry?
-    @State private var killTarget: DrawerEntry?
     @State private var crudError: String?
     @State private var crudErrorTask: Task<Void, Never>?
 
@@ -72,10 +70,18 @@ struct DrawerListView: View {
                 _ = appState.createDirectShell(name: name, cwd: cwd)
             }
         }
-        .sheet(item: $renameTarget) { entry in
+        .sheet(item: Binding(
+            get: { appState.pendingRename },
+            set: { appState.pendingRename = $0 }
+        )) { entry in
             renameSheet(for: entry)
         }
-        .alert(item: $killTarget) { entry in
+        .alert(
+            item: Binding(
+                get: { appState.pendingKill },
+                set: { appState.pendingKill = $0 }
+            )
+        ) { entry in
             killAlert(for: entry)
         }
     }
