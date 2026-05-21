@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Citadel
 import NIOCore
 import NIOSSH
@@ -36,6 +37,12 @@ final class TerminalSession {
     /// Mirror of `requestFocus` for dismissing the keyboard. Calls
     /// `resignFirstResponder` on the terminal view.
     var requestUnfocus: () -> Void = {}
+
+    /// Reference to the underlying SwiftTerm UIView so wheel-driven
+    /// scrolling can drive its contentOffset programmatically. Set by
+    /// TerminalHostView.makeUIView (weak so view teardown clears it).
+    /// Used by ScrollWheelOverlay (spec § 2).
+    weak var terminalViewRef: UIView?
 
     /// The SSH-tmux command client shared with `AppState`. Set by `AppState`
     /// after constructing the session for any `.tmuxAttach` session; left nil

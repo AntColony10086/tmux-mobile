@@ -27,6 +27,11 @@ struct ScrollWheelOverlay: View {
     /// gesture event; fires once after `idleDismissSeconds` of quiet.
     @State private var idleDismissTask: Task<Void, Never>? = nil
 
+    @State private var lastDragLocation: CGPoint? = nil
+    @State private var lastDragTime: Date? = nil
+    @State private var currentVelocity: CGFloat = 0
+    @State private var inertiaTask: Task<Void, Never>? = nil
+
     var body: some View {
         ZStack(alignment: .trailing) {
             if isSummoned {
@@ -85,6 +90,11 @@ struct ScrollWheelOverlay: View {
                     .stroke(Color.white.opacity(0.06), lineWidth: 0.5)
             )
             .shadow(color: .black.opacity(0.2), radius: 10, x: -4)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in handleStripDrag(value: value) }
+                    .onEnded { value in handleStripDragEnd(value: value) }
+            )
             .padding(.trailing, 4)
             .position(x: geo.size.width - Self.stripWidth / 2 - 4, y: stripY + h / 2)
         }
@@ -120,6 +130,66 @@ struct ScrollWheelOverlay: View {
         idleDismissTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(Self.idleDismissSeconds))
             if !Task.isCancelled { dismiss() }
+        }
+    }
+
+    private func handleStripDrag(value: DragGesture.Value) {
+        inertiaTask?.cancel()
+        inertiaTask = nil
+        let now = Date()
+        if let prev = lastDragLocation, let prevTime = lastDragTime {
+            let dy = value.location.y - prev.y
+            let dt = max(now.timeIntervalSince(prevTime), 0.001)
+            currentVelocity = dy / CGFloat(dt)
+            let lines = ScrollWheelMath.lines(forFingerDelta: dy, velocity: currentVelocity)
+            scrollActiveTerminalBy(lines: lines)
+        }
+        lastDragLocation = value.location
+        lastDragTime = now
+        scheduleIdleDismiss()
+    }
+
+    private func handleStripDragEnd(value: DragGesture.Value) {
+        lastDragLocation = nil
+        lastDragTime = nil
+        // Inertia decay only if release velocity is meaningful (> 50 pt/s).
+        guard abs(currentVelocity) > 50 else {
+            scheduleIdleDismiss()
+            return
+        }
+        startInertia(initial: currentVelocity)
+    }
+
+    private func scrollActiveTerminalBy(lines: CGFloat) {
+        guard let session = appState.targetTerminal,
+              let scrollView = session.terminalViewRef as? UIScrollView else { return }
+        // 1 line ≈ font line height. SwiftTerm Menlo 13pt → ~17pt line height.
+        let lineHeight: CGFloat = 17
+        var offset = scrollView.contentOffset
+        offset.y += lines * lineHeight
+        // Clamp to valid range.
+        let maxOffsetY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
+        offset.y = max(0, min(offset.y, maxOffsetY))
+        scrollView.setContentOffset(offset, animated: false)
+    }
+
+    private func startInertia(initial: CGFloat) {
+        inertiaTask?.cancel()
+        let startTime = Date()
+        let v0 = initial
+        inertiaTask = Task { @MainActor in
+            while !Task.isCancelled {
+                let elapsed = Date().timeIntervalSince(startTime)
+                let v = ScrollWheelMath.inertiaVelocity(initial: v0, elapsed: elapsed)
+                if abs(v) < 5 { break }
+                // Apply at ~60fps cadence.
+                let dt: CGFloat = 1.0 / 60.0
+                let dy = v * dt
+                let lines = ScrollWheelMath.lines(forFingerDelta: dy, velocity: v)
+                scrollActiveTerminalBy(lines: lines)
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            scheduleIdleDismiss()
         }
     }
 }

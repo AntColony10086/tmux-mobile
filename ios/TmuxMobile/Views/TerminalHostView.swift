@@ -60,6 +60,7 @@ struct TerminalHostView: UIViewRepresentable {
         session.requestUnfocus = { [weak view] in
             _ = view?.resignFirstResponder()
         }
+        session.terminalViewRef = view
 
         return view
     }
