@@ -19,6 +19,7 @@ struct CapsuleTitleBar: View {
     let canSwap: Bool
     let onTapSwap: () -> Void
     let onTapName: () -> Void
+    let onLongPressName: () -> Void
     let onTapToggle: () -> Void
 
     var body: some View {
@@ -47,6 +48,10 @@ struct CapsuleTitleBar: View {
                 .onTapGesture {
                     Haptics.commit()
                     onTapName()
+                }
+                .onLongPressGesture(minimumDuration: 0.5) {
+                    Haptics.commit()
+                    onLongPressName()
                 }
                 .matchedGeometryEffectIfPossible(id: namespaceId, in: namespace)
 

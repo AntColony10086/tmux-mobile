@@ -9,6 +9,7 @@ struct DrawerListView: View {
     @State private var showNewBrowserSheet = false
     @State private var crudError: String?
     @State private var crudErrorTask: Task<Void, Never>?
+    @State private var quickPeekPath: String? = nil
 
     @StateObject private var keyboard = KeyboardObserver()
 
@@ -97,6 +98,12 @@ struct DrawerListView: View {
         ) { entry in
             killAlert(for: entry)
         }
+        .sheet(item: Binding(
+            get: { quickPeekPath.map(IdentifiedPath.init) },
+            set: { quickPeekPath = $0?.path }
+        )) { idPath in
+            QuickPeekBrowserSheet(path: idPath.path)
+        }
     }
 
     // MARK: - Error banner
@@ -109,6 +116,12 @@ struct DrawerListView: View {
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.red.opacity(0.9))
+    }
+
+    private func openQuickPeekBrowser() async {
+        guard let id = appState.activeTerminalId else { return }
+        guard let cwd = await appState.paneCurrentPath(forSessionId: id) else { return }
+        quickPeekPath = cwd
     }
 
     private func flashError(_ msg: String) {
@@ -286,6 +299,9 @@ struct DrawerListView: View {
                 }(),
                 onTapSwap: { appState.swapToPrevious() },
                 onTapName: { appState.collapseToList() },
+                onLongPressName: {
+                    Task { await openQuickPeekBrowser() }
+                },
                 onTapToggle: {
                     if appState.popupTerminal == nil {
                         Task { await appState.openPopupFromCurrentTmux() }
@@ -391,5 +407,59 @@ fileprivate struct NameInputSheet: View {
         guard isValid else { return }
         onCommit(trimmed)
         dismiss()
+    }
+}
+
+// MARK: - Quick-peek support types
+
+private struct IdentifiedPath: Identifiable {
+    let path: String
+    var id: String { path }
+}
+
+/// Sheet-presented ephemeral BrowserSurfaceView at the active session's
+/// pane_current_path (spec § 8 of file-browser). Creates a temporary
+/// BrowserSession that's removed on dismiss UNLESS the user taps
+/// "📌 Keep" to promote it to the persistent drawer.
+private struct QuickPeekBrowserSheet: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.dismiss) private var dismiss
+    let path: String
+
+    @State private var sessionId: UUID? = nil
+    @State private var kept: Bool = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let sessionId {
+                    BrowserSurfaceView(sessionId: sessionId)
+                } else {
+                    ProgressView()
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("📌 Keep") {
+                        kept = true
+                        dismiss()
+                    }
+                    .disabled(sessionId == nil)
+                }
+            }
+        }
+        .onAppear {
+            sessionId = appState.createBrowserSession(name: "", startingPath: path)
+        }
+        .onDisappear {
+            // If user dismissed without tapping "📌 Keep", clean up the
+            // ephemeral session. Otherwise leave it in browserSessions.
+            if !kept, let sid = sessionId {
+                appState.removeBrowserSession(id: sid)
+            }
+        }
     }
 }
