@@ -93,6 +93,29 @@ actor SSHTmuxClient {
         return raw.trimmingCharacters(in: .whitespacesAndNewlines) == "1"
     }
 
+    /// Capture older tmux pane history.
+    ///
+    /// Issues `tmux capture-pane -p -t $N -S -<startOffset> -E -<endOffset>`
+    /// and returns the raw UTF-8 bytes of the output (may include ANSI
+    /// sequences). `startOffset` is the upper line boundary (lines back from
+    /// the current head of the scrollback) and `endOffset` is the lower
+    /// boundary — so `startOffset > endOffset`.
+    ///
+    /// Mirrors the `paneCurrentPath` pattern: one `transport.run` call,
+    /// trim unnecessary trailing whitespace (capture-pane ends with `\n`),
+    /// convert to bytes.
+    ///
+    /// Spec § 2 — consumed by `TerminalSession.fetchOlderHistory`.
+    func captureOlderPane(sessionId: Int, startOffset: Int, endOffset: Int) async throws -> [UInt8] {
+        let cmd = Self.pathPrefix
+            + "tmux capture-pane -p -t \(shellSingleQuote("$\(sessionId)")) "
+            + "-S -\(startOffset) -E -\(endOffset)"
+        let raw = try await transport.run(cmd)
+        // capture-pane appends a trailing newline; keep all other content intact.
+        let trimmed = raw.hasSuffix("\n") ? String(raw.dropLast()) : raw
+        return Array(trimmed.utf8)
+    }
+
     /// Returns a factory closure that produces the live `Citadel.SSHClient`
     /// from this client's own transport. Used by `AppState` to wire up
     /// `SFTPTransferClient` without exposing `transport` directly.

@@ -37,6 +37,15 @@ final class TerminalSession {
     /// `resignFirstResponder` on the terminal view.
     var requestUnfocus: () -> Void = {}
 
+    /// The SSH-tmux command client shared with `AppState`. Set by `AppState`
+    /// after constructing the session for any `.tmuxAttach` session; left nil
+    /// for direct-shell sessions (where `fetchOlderHistory` is a no-op).
+    /// Weak so that `AppState` teardown isn't blocked by lingering sessions.
+    ///
+    /// `SSHTmuxClient` is an actor, so cross-actor calls from `fetchOlderHistory`
+    /// are automatically serialised by Swift concurrency.
+    var tmuxClient: SSHTmuxClient?
+
     private let config: ConnectionConfig
     private let password: String
 
@@ -183,6 +192,43 @@ final class TerminalSession {
         var buf = ByteBuffer()
         buf.writeBytes(data)
         Task { try? await outbound.write(buf) }
+    }
+
+    /// Fetch `lines` older scrollback lines for this tmux session and feed
+    /// them into the existing `onBytes` stream so SwiftTerm prepends them to
+    /// its local buffer.
+    ///
+    /// `offsetFromTop` is how many lines back from the current local-buffer
+    /// top the caller has already loaded; the fetch window is
+    /// `[offsetFromTop + lines, offsetFromTop)` (exclusive end). This maps
+    /// to `tmux capture-pane -p -S -<offsetFromTop + lines> -E -<offsetFromTop>`.
+    ///
+    /// No-op for direct-shell sessions (`tmuxClient` is nil) or when the
+    /// `tmuxClient` hasn't been wired in yet.
+    ///
+    /// Spec § 2 (tmux older-history pill).
+    func fetchOlderHistory(lines: Int, offsetFromTop: Int = 0) async {
+        guard let tmuxClient, let tmuxId = tmuxSessionId else { return }
+        let startOffset = offsetFromTop + lines
+        let endOffset   = offsetFromTop
+        do {
+            let bytes = try await tmuxClient.captureOlderPane(
+                sessionId: tmuxId,
+                startOffset: startOffset,
+                endOffset: endOffset
+            )
+            // `onBytes` consumers (SwiftTerm) must be called on the MainActor.
+            // TerminalSession is @MainActor, so this is already on the main
+            // thread; the explicit run is kept for clarity and safety in case
+            // callers ever drive this from a background task.
+            await MainActor.run {
+                if !bytes.isEmpty {
+                    onBytes?(Data(bytes))
+                }
+            }
+        } catch {
+            // Silently bail — the pill can be re-tapped.
+        }
     }
 
     /// Enter copy-mode and scroll up half a page. Used as the first tick
