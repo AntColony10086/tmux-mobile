@@ -14,6 +14,7 @@
 		20D09D81698211ACE8FE9FE2 /* DrawerListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E4D1C5DCFA7AE4518A7782B /* DrawerListView.swift */; };
 		2B9FD9BB8FD42982668E697D /* StateCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE03C4E4CE7EFA12E1C02231 /* StateCache.swift */; };
 		2BB3E74ECF4DC406B076CDA8 /* TerminalMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F9DD1CAAC0707D1057753EC /* TerminalMode.swift */; };
+		2BF101D2B09938066044D404 /* ScrollWheelMathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D18C5CEA68429CF331E5DF2D /* ScrollWheelMathTests.swift */; };
 		358E224E456392271259CB89 /* DirectShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CA7AAA65138157643978D50 /* DirectShell.swift */; };
 		35E9CB0700482F555248BEC6 /* ServerFileBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AA7ACB762EE7ED578E97CA8 /* ServerFileBrowser.swift */; };
 		39E3FC5FDB0316C6783687ED /* SFTPTransferClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52778A36842FE7F34A56E2BA /* SFTPTransferClient.swift */; };
@@ -26,6 +27,7 @@
 		53D1AEFD5ACA113A2D5E1EF8 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BFB2C79609803E2B4C2FCE0 /* Session.swift */; };
 		5495A9DEAF3F9B15B528A1F2 /* AppStateActivationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7724DCD7A35100337001E223 /* AppStateActivationTests.swift */; };
 		572F945DD5878C610B9B4AE0 /* ConnectionConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51F2481F4D039725B9FA64CB /* ConnectionConfig.swift */; };
+		5EEAE7ACB1E8330B0787CC96 /* ScrollWheelMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54E8BADA515418B06CB8063A /* ScrollWheelMath.swift */; };
 		60FA4619BED8EA6560E9EB08 /* WarmKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 715D294A9777E34BC15B3DAC /* WarmKeyTests.swift */; };
 		63AE7D01B6823BF543B53FAA /* NewDirectShellSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67837EF1A1EB9FFB509E89BB /* NewDirectShellSheet.swift */; };
 		752E521D5E345559295B6B04 /* TransferProgressOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFA34B161A8B0130B2A25939 /* TransferProgressOverlay.swift */; };
@@ -80,6 +82,7 @@
 		51F2481F4D039725B9FA64CB /* ConnectionConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionConfig.swift; sourceTree = "<group>"; };
 		52778A36842FE7F34A56E2BA /* SFTPTransferClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPTransferClient.swift; sourceTree = "<group>"; };
 		52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSwitcherModelTests.swift; sourceTree = "<group>"; };
+		54E8BADA515418B06CB8063A /* ScrollWheelMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollWheelMath.swift; sourceTree = "<group>"; };
 		67837EF1A1EB9FFB509E89BB /* NewDirectShellSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewDirectShellSheet.swift; sourceTree = "<group>"; };
 		715D294A9777E34BC15B3DAC /* WarmKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarmKeyTests.swift; sourceTree = "<group>"; };
 		736A7CE4137A0B3D10614695 /* FileTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileTransfer.swift; sourceTree = "<group>"; };
@@ -102,6 +105,7 @@
 		CE4CEB4A503D2DCC2C51127A /* ModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTests.swift; sourceTree = "<group>"; };
 		CE513ABBF97DF82DB64AC4AE /* InputBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputBar.swift; sourceTree = "<group>"; };
 		CE8780582B5D9843F45820FB /* PopupTerminalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopupTerminalView.swift; sourceTree = "<group>"; };
+		D18C5CEA68429CF331E5DF2D /* ScrollWheelMathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollWheelMathTests.swift; sourceTree = "<group>"; };
 		D6343CB4871812834594D79A /* InputTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputTextView.swift; sourceTree = "<group>"; };
 		D76A015631470F92623FAA09 /* TerminalSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalSession.swift; sourceTree = "<group>"; };
 		DB64071EEB54F9E99CA3A1A5 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
@@ -139,6 +143,7 @@
 				67837EF1A1EB9FFB509E89BB /* NewDirectShellSheet.swift */,
 				CE8780582B5D9843F45820FB /* PopupTerminalView.swift */,
 				42FF7F919E3A76664DDAA066 /* ScrollbackWheelOverlay.swift */,
+				54E8BADA515418B06CB8063A /* ScrollWheelMath.swift */,
 				8AA7ACB762EE7ED578E97CA8 /* ServerFileBrowser.swift */,
 				C944E77FEEF64EBD9FD14422 /* SessionRowView.swift */,
 				9B20320297704FBC07195D75 /* SettingsView.swift */,
@@ -192,6 +197,7 @@
 				52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */,
 				87518DE79353B27FE7AD9AF1 /* DirectShellTests.swift */,
 				CE4CEB4A503D2DCC2C51127A /* ModelTests.swift */,
+				D18C5CEA68429CF331E5DF2D /* ScrollWheelMathTests.swift */,
 				9FEA002D62EC1CC55C1BCA37 /* SSHTmuxClientTests.swift */,
 				715D294A9777E34BC15B3DAC /* WarmKeyTests.swift */,
 			);
@@ -349,6 +355,7 @@
 				39E3FC5FDB0316C6783687ED /* SFTPTransferClient.swift in Sources */,
 				5034C35597A04308E8DC80C7 /* SSHClient.swift in Sources */,
 				A537876916A32C786D5C2199 /* SSHTmuxClient.swift in Sources */,
+				5EEAE7ACB1E8330B0787CC96 /* ScrollWheelMath.swift in Sources */,
 				E305D0DCD7BCCD2ECC65496A /* ScrollbackWheelOverlay.swift in Sources */,
 				35E9CB0700482F555248BEC6 /* ServerFileBrowser.swift in Sources */,
 				53D1AEFD5ACA113A2D5E1EF8 /* Session.swift in Sources */,
@@ -376,6 +383,7 @@
 				99E96F12013B67232841C98A /* DirectShellTests.swift in Sources */,
 				8F965C3916EDF0C78740D6B4 /* ModelTests.swift in Sources */,
 				BBAB0A45975C59F7500ADEAB /* SSHTmuxClientTests.swift in Sources */,
+				2BF101D2B09938066044D404 /* ScrollWheelMathTests.swift in Sources */,
 				60FA4619BED8EA6560E9EB08 /* WarmKeyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
