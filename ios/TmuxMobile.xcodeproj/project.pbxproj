@@ -22,6 +22,7 @@
 		4157258EE3088D025AF0DF26 /* AppStatePopupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DD9CA197E9537D042429529 /* AppStatePopupTests.swift */; };
 		437693D33799B31C003CD984 /* TransferManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3730D4711CC58E0F2040BECB /* TransferManager.swift */; };
 		4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */; };
+		4C1F91BD0D488B25C0360707 /* TerminalThumbnailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EBC025830B86EAF63616E82 /* TerminalThumbnailView.swift */; };
 		5034C35597A04308E8DC80C7 /* SSHClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */; };
 		538157665FA0907053E725C3 /* CapsulePaperclipButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA641F7B8F9812A764B03276 /* CapsulePaperclipButton.swift */; };
 		53D1AEFD5ACA113A2D5E1EF8 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BFB2C79609803E2B4C2FCE0 /* Session.swift */; };
@@ -85,6 +86,7 @@
 		52778A36842FE7F34A56E2BA /* SFTPTransferClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPTransferClient.swift; sourceTree = "<group>"; };
 		52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSwitcherModelTests.swift; sourceTree = "<group>"; };
 		54E8BADA515418B06CB8063A /* ScrollWheelMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollWheelMath.swift; sourceTree = "<group>"; };
+		5EBC025830B86EAF63616E82 /* TerminalThumbnailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalThumbnailView.swift; sourceTree = "<group>"; };
 		67837EF1A1EB9FFB509E89BB /* NewDirectShellSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewDirectShellSheet.swift; sourceTree = "<group>"; };
 		715D294A9777E34BC15B3DAC /* WarmKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarmKeyTests.swift; sourceTree = "<group>"; };
 		736A7CE4137A0B3D10614695 /* FileTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileTransfer.swift; sourceTree = "<group>"; };
@@ -152,6 +154,7 @@
 				C944E77FEEF64EBD9FD14422 /* SessionRowView.swift */,
 				9B20320297704FBC07195D75 /* SettingsView.swift */,
 				EB09D35277D91EB41F31F826 /* TerminalHostView.swift */,
+				5EBC025830B86EAF63616E82 /* TerminalThumbnailView.swift */,
 				ACC74BBEF4AFAE74BF455948 /* TmuxOlderHistoryPill.swift */,
 				EFA34B161A8B0130B2A25939 /* TransferProgressOverlay.swift */,
 			);
@@ -372,6 +375,7 @@
 				DAE740A7CDAF5B753277182F /* TerminalHostView.swift in Sources */,
 				2BB3E74ECF4DC406B076CDA8 /* TerminalMode.swift in Sources */,
 				D944E7B5FCAE326578E3E6D1 /* TerminalSession.swift in Sources */,
+				4C1F91BD0D488B25C0360707 /* TerminalThumbnailView.swift in Sources */,
 				C6D773D9ADA2F08710A40A03 /* TmuxMobileApp.swift in Sources */,
 				567440A3AC6AD3F318F20AED /* TmuxOlderHistoryPill.swift in Sources */,
 				437693D33799B31C003CD984 /* TransferManager.swift in Sources */,
