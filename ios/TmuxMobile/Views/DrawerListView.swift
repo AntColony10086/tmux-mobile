@@ -198,6 +198,11 @@ struct DrawerListView: View {
                 ScrollWheelOverlay()
             }
         }
+        .overlay(alignment: .leading) {
+            if appState.popupTerminal == nil {
+                VoicePushToTalkOverlay()
+            }
+        }
     }
 
     // MARK: - Dismiss gestures (terminal area only, not InputBar)
