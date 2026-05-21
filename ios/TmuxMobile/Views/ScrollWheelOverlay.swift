@@ -69,6 +69,26 @@ struct ScrollWheelOverlay: View {
         .frame(width: Self.edgeWidth)
     }
 
+    /// 0.0 = at top of scrollback (oldest), 1.0 = at bottom (live tail).
+    private var thumbPosition: CGFloat {
+        guard let session = appState.targetTerminal,
+              let scrollView = session.terminalViewRef as? UIScrollView else { return 1.0 }
+        let maxOffset = scrollView.contentSize.height - scrollView.bounds.height
+        guard maxOffset > 0 else { return 1.0 }
+        return min(1.0, max(0.0, scrollView.contentOffset.y / maxOffset))
+    }
+
+    private var headroomLines: (above: Int, below: Int) {
+        guard let session = appState.targetTerminal,
+              let scrollView = session.terminalViewRef as? UIScrollView else { return (0, 0) }
+        let lineHeight: CGFloat = 17
+        let above = Int(scrollView.contentOffset.y / lineHeight)
+        let total = Int(scrollView.contentSize.height / lineHeight)
+        let visible = Int(scrollView.bounds.height / lineHeight)
+        let below = max(0, total - above - visible)
+        return (above, below)
+    }
+
     @ViewBuilder
     private var wheelStrip: some View {
         GeometryReader { geo in
@@ -82,6 +102,13 @@ struct ScrollWheelOverlay: View {
                         .frame(width: 14, height: 1)
                         .offset(y: CGFloat(i) * 7 - h / 2 + 3.5)
                 }
+                // Position thumb
+                let thumbY = thumbPosition * (h - 16) + 8 - h / 2
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(width: 22, height: 16)
+                    .offset(y: thumbY)
+                    .shadow(color: Color.accentColor.opacity(0.4), radius: 4)
             }
             .frame(width: Self.stripWidth, height: h)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
@@ -90,10 +117,33 @@ struct ScrollWheelOverlay: View {
                     .stroke(Color.white.opacity(0.06), lineWidth: 0.5)
             )
             .shadow(color: .black.opacity(0.2), radius: 10, x: -4)
+            .overlay {
+                // Headroom labels above and below the strip
+                VStack {
+                    let head = headroomLines
+                    if head.above > 0 {
+                        Text("↑ \(head.above)")
+                            .font(.system(size: 9, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .padding(.bottom, 4)
+                    }
+                    Spacer()
+                    Text(head.below == 0 ? "live" : "↓ \(head.below)")
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                }
+                .frame(height: h + 32)
+                .allowsHitTesting(false)
+            }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in handleStripDrag(value: value) }
                     .onEnded { value in handleStripDragEnd(value: value) }
+            )
+            .simultaneousGesture(
+                SpatialTapGesture()
+                    .onEnded { value in handleTap(at: value.location) }
             )
             .padding(.trailing, 4)
             .position(x: geo.size.width - Self.stripWidth / 2 - 4, y: stripY + h / 2)
@@ -191,5 +241,28 @@ struct ScrollWheelOverlay: View {
             }
             scheduleIdleDismiss()
         }
+    }
+
+    private func handleTap(at location: CGPoint) {
+        inertiaTask?.cancel()
+        guard let session = appState.targetTerminal,
+              let scrollView = session.terminalViewRef as? UIScrollView else { return }
+        // The location is relative to the strip's local coordinate space,
+        // which is h pt tall. Compute the fractional position.
+        // h is the visible-strip height computed in wheelStrip's GeometryReader.
+        // We don't have direct access to it here, so compute conservatively
+        // from the scrollView's bounds.
+        let stripHeight = scrollView.bounds.height * 0.7
+        let fraction = max(0, min(1, location.y / stripHeight))
+        let maxOffset = scrollView.contentSize.height - scrollView.bounds.height
+        let target = CGPoint(x: 0, y: fraction * maxOffset)
+        UIView.animate(withDuration: 0.32,
+                       delay: 0,
+                       usingSpringWithDamping: 0.78,
+                       initialSpringVelocity: 0,
+                       options: []) {
+            scrollView.contentOffset = target
+        }
+        scheduleIdleDismiss()
     }
 }
