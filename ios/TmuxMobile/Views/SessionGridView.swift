@@ -18,8 +18,18 @@ struct SessionGridView: View {
     }
 
     private var entries: [DrawerEntry] {
-        appState.sessions.map(DrawerEntry.tmux) +
-            appState.directShells.map(DrawerEntry.direct)
+        let raw = appState.sessions.map(DrawerEntry.tmux) +
+                  appState.directShells.map(DrawerEntry.direct)
+        let order = appState.config.cardOrder
+        if order.isEmpty { return raw }
+        let orderMap = Dictionary(uniqueKeysWithValues:
+            order.enumerated().map { ($0.element, $0.offset) }
+        )
+        return raw.sorted { (a, b) in
+            let ai = orderMap[a.id.encodedString] ?? Int.max
+            let bi = orderMap[b.id.encodedString] ?? Int.max
+            return ai < bi
+        }
     }
 
     var body: some View {

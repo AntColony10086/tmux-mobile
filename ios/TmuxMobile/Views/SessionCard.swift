@@ -61,6 +61,17 @@ struct SessionCard: View {
             Haptics.tap()
             appState.tapCard(entry.id)
         }
+        .draggable(entry.id.encodedString) {
+            Text(entry.displayName)
+                .font(.caption.monospaced())
+                .padding(8)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .dropDestination(for: String.self) { items, _ in
+            guard let dragged = items.first else { return false }
+            appState.moveCard(from: dragged, to: entry.id.encodedString)
+            return true
+        }
     }
 
     @ViewBuilder

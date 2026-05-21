@@ -664,6 +664,31 @@ final class AppState {
         enter(key)
     }
 
+    /// Reorder cards: move `source` to immediately precede `destination`
+    /// in the persistent cardOrder. Both args are encoded WarmKey strings.
+    /// Spec § 8 (drag-to-reorder).
+    func moveCard(from source: String, to destination: String) {
+        guard source != destination else { return }
+        var order = config.cardOrder
+
+        // Ensure both ids are present in the order list (append if new).
+        let allKeys = sessions.map { WarmKey.tmux($0.id).encodedString } +
+                      directShells.map { WarmKey.direct($0.id).encodedString }
+        for k in allKeys where !order.contains(k) {
+            order.append(k)
+        }
+
+        // Remove source, then insert before destination.
+        order.removeAll { $0 == source }
+        if let destIdx = order.firstIndex(of: destination) {
+            order.insert(source, at: destIdx)
+        } else {
+            order.append(source)
+        }
+        config.cardOrder = order
+        Haptics.commit()
+    }
+
     /// Swap to the previous active session (⇆ button, spec § 7).
     /// No-op if `previousActiveKey` is nil or no longer warm.
     func swapToPrevious() {

@@ -31,3 +31,30 @@ enum WarmKey: Hashable, Sendable {
         return false
     }
 }
+
+extension WarmKey {
+    /// Stable string encoding for persistence (used by cardOrder).
+    var encodedString: String {
+        switch self {
+        case .tmux(let id):   return "tmux:\(id)"
+        case .direct(let id): return "direct:\(id.uuidString)"
+        }
+    }
+
+    static func fromEncodedString(_ s: String) -> WarmKey? {
+        let parts = s.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2 else { return nil }
+        let prefix = parts[0]
+        let suffix = String(parts[1])
+        switch prefix {
+        case "tmux":
+            guard let id = Int(suffix) else { return nil }
+            return .tmux(id)
+        case "direct":
+            guard let uuid = UUID(uuidString: suffix) else { return nil }
+            return .direct(uuid)
+        default:
+            return nil
+        }
+    }
+}
