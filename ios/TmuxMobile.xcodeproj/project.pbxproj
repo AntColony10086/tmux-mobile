@@ -22,6 +22,7 @@
 		437693D33799B31C003CD984 /* TransferManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3730D4711CC58E0F2040BECB /* TransferManager.swift */; };
 		4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */; };
 		5034C35597A04308E8DC80C7 /* SSHClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */; };
+		538157665FA0907053E725C3 /* CapsulePaperclipButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA641F7B8F9812A764B03276 /* CapsulePaperclipButton.swift */; };
 		53D1AEFD5ACA113A2D5E1EF8 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BFB2C79609803E2B4C2FCE0 /* Session.swift */; };
 		5495A9DEAF3F9B15B528A1F2 /* AppStateActivationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7724DCD7A35100337001E223 /* AppStateActivationTests.swift */; };
 		572F945DD5878C610B9B4AE0 /* ConnectionConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51F2481F4D039725B9FA64CB /* ConnectionConfig.swift */; };
@@ -95,6 +96,7 @@
 		A643FAEC5D7D11B9207C781C /* BottomCreateButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BottomCreateButton.swift; sourceTree = "<group>"; };
 		B18225E1F36775CFB8FF1603 /* SSHTmuxClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHTmuxClient.swift; sourceTree = "<group>"; };
 		C944E77FEEF64EBD9FD14422 /* SessionRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionRowView.swift; sourceTree = "<group>"; };
+		CA641F7B8F9812A764B03276 /* CapsulePaperclipButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsulePaperclipButton.swift; sourceTree = "<group>"; };
 		CB24B3F37FB8676A9C05E37C /* KeychainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainManager.swift; sourceTree = "<group>"; };
 		CE03C4E4CE7EFA12E1C02231 /* StateCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StateCache.swift; sourceTree = "<group>"; };
 		CE4CEB4A503D2DCC2C51127A /* ModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTests.swift; sourceTree = "<group>"; };
@@ -128,6 +130,7 @@
 				0F8D4D4EB032CEB8258D2277 /* ArcSwitcherModel.swift */,
 				FEC447AC5E5EF79B24D5C309 /* ArcSwitcherOverlay.swift */,
 				A643FAEC5D7D11B9207C781C /* BottomCreateButton.swift */,
+				CA641F7B8F9812A764B03276 /* CapsulePaperclipButton.swift */,
 				26894958AD4D113F05986265 /* CapsuleTitleBar.swift */,
 				7B01BA799F90D55E44237D2D /* ConnectionStatusBar.swift */,
 				0E4D1C5DCFA7AE4518A7782B /* DrawerListView.swift */,
@@ -329,6 +332,7 @@
 				3F20BA032751F001021C09F2 /* ArcSwitcherModel.swift in Sources */,
 				0CE38A3C542F69EAED82458B /* ArcSwitcherOverlay.swift in Sources */,
 				A71263E6E16EE4137119655E /* BottomCreateButton.swift in Sources */,
+				538157665FA0907053E725C3 /* CapsulePaperclipButton.swift in Sources */,
 				16BE03A3C9DC2BAFB2FB6D98 /* CapsuleTitleBar.swift in Sources */,
 				572F945DD5878C610B9B4AE0 /* ConnectionConfig.swift in Sources */,
 				BAD995CFAF27C5DAE131AFFC /* ConnectionStatusBar.swift in Sources */,
