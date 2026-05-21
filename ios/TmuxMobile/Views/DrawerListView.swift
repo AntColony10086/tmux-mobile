@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Root view that owns both the session list and the live-terminal drawer.
+/// Root view that owns both the home grid and the live-terminal drawer.
 struct DrawerListView: View {
     @Environment(AppState.self) private var appState
 
@@ -34,21 +34,17 @@ struct DrawerListView: View {
         return entries.first(where: { $0.id == displayKey })?.displayName
     }
 
-    /// Distance to push off-screen rows when the drawer opens.
-    private var offscreenDistance: CGFloat {
-        UIScreen.main.bounds.height
-    }
-
     var body: some View {
-        ZStack(alignment: .top) {
-            listSurface
-                .background(Color(.systemBackground))
-
-            drawerBody
-                .opacity(appState.activeKey != nil ? 1 : 0)
-                .allowsHitTesting(appState.activeKey != nil)
+        ZStack {
+            if appState.activeKey == nil {
+                SessionGridView(namespace: drawerNS)
+                    .transition(.opacity)
+            } else {
+                drawerBody
+                    .transition(.opacity)
+            }
         }
-        .animation(.spring(response: 0.45, dampingFraction: 0.85),
+        .animation(.spring(response: 0.30, dampingFraction: 0.78),
                    value: appState.activeKey)
         .confirmationDialog(
             "新建",
@@ -84,115 +80,7 @@ struct DrawerListView: View {
         }
     }
 
-    // MARK: - List surface (collapsed state)
-
-    private var listSurface: some View {
-        ZStack(alignment: .bottom) {
-            VStack(spacing: 0) {
-                listHeader
-                    .opacity(appState.activeKey == nil ? 1 : 0)
-                    .offset(y: appState.activeKey == nil ? 0 : -offscreenDistance)
-                if let crudError {
-                    errorBanner(crudError)
-                }
-                collapsedContent
-            }
-
-            if appState.activeKey == nil {
-                BottomCreateButton(enabled: appState.connection.isOnline) {
-                    appState.showCreateTypeDialog = true
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-    }
-
-    private var listHeader: some View {
-        HStack(spacing: 12) {
-            Spacer()
-            Button {
-                Haptics.tap()
-                appState.showSettings = true
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.title2)
-            }
-            .accessibilityLabel("Settings")
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
-    }
-
-    @ViewBuilder
-    private var collapsedContent: some View {
-        if entries.isEmpty {
-            emptyState
-        } else {
-            sessionList
-        }
-    }
-
-    private var sessionList: some View {
-        ScrollView {
-            LazyVStack(spacing: 4) {
-                ForEach(Array(entries.enumerated()), id: \.element.id) { idx, entry in
-                    SessionRowView(
-                        entry: entry,
-                        isActivated: appState.warmTerminals[entry.id] != nil,
-                        isActivating: false,
-                        isCurrentlyActive: appState.activeKey == entry.id,
-                        namespace: drawerNS,
-                        titleHidden: appState.activeKey == entry.id,
-                        onToggleActivation: {
-                            toggleActivation(for: entry)
-                        },
-                        onTapBody: {
-                            appState.enter(entry.id)
-                        }
-                    )
-                    .padding(.horizontal, 12)
-                    .contextMenu {
-                        Button { renameTarget = entry } label: {
-                            Label("Rename", systemImage: "pencil")
-                        }
-                        if appState.warmTerminals[entry.id] != nil {
-                            Button { appState.deactivate(entry.id) } label: {
-                                Label("Deactivate", systemImage: "powersleep")
-                            }
-                        }
-                        Button(role: .destructive) { killTarget = entry } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    }
-                    .opacity(rowOpacity(at: idx))
-                    .offset(y: rowOffset(at: idx))
-                }
-            }
-            .padding(.bottom, 80)
-        }
-        .refreshable {
-            await appState.refreshList()
-        }
-        .transition(.opacity)
-    }
-
-    private var activeIndex: Int? {
-        guard let key = appState.activeKey else { return nil }
-        return entries.firstIndex(where: { $0.id == key })
-    }
-
-    private func rowOpacity(at idx: Int) -> Double {
-        guard activeIndex != nil else { return 1 }
-        return 0
-    }
-
-    private func rowOffset(at idx: Int) -> CGFloat {
-        guard let activeIdx = activeIndex else { return 0 }
-        if idx < activeIdx { return -offscreenDistance }
-        if idx > activeIdx { return  offscreenDistance }
-        return 0
-    }
+    // MARK: - Error banner
 
     private func errorBanner(_ msg: String) -> some View {
         Text(msg)
@@ -204,57 +92,12 @@ struct DrawerListView: View {
             .background(Color.red.opacity(0.9))
     }
 
-    private var emptyState: some View {
-        VStack(spacing: 12) {
-            Spacer()
-            Image(systemName: "terminal")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
-            Text(emptyMessage)
-                .font(.headline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            if !appState.config.isUsable {
-                Button("Open Settings") {
-                    Haptics.tap()
-                    appState.showSettings = true
-                }
-                .buttonStyle(.borderedProminent)
-            }
-            Spacer()
-        }
-    }
-
-    private var emptyMessage: String {
-        if !appState.config.isUsable {
-            return "Configure your SSH connection in Settings to get started."
-        }
-        switch appState.connection {
-        case .connected:
-            return "No sessions yet — tap + below to create one."
-        case .connecting:
-            return "Connecting to the server…"
-        case .disconnected, .error:
-            return "Offline — showing cached data when available."
-        }
-    }
-
     private func flashError(_ msg: String) {
         crudError = msg
         crudErrorTask?.cancel()
         crudErrorTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 3_500_000_000)
             if !Task.isCancelled { crudError = nil }
-        }
-    }
-
-    private func toggleActivation(for entry: DrawerEntry) {
-        let key = entry.id
-        if appState.warmTerminals[key] != nil {
-            appState.deactivate(key)
-        } else {
-            appState.activate(key)
         }
     }
 
