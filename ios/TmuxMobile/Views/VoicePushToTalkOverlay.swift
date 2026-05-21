@@ -19,6 +19,7 @@ struct VoicePushToTalkOverlay: View {
         case dismissed
         case armed         // touch on edge, no commitment yet
         case engagedVoice  // held long enough; recognizer running
+        case reviewing     // transcript editable before commit
     }
 
     enum Zone {
@@ -29,6 +30,8 @@ struct VoicePushToTalkOverlay: View {
     @State private var anchor: CGPoint? = nil
     @State private var armStartTime: Date? = nil
     @State private var currentZone: Zone = .middle
+    @State private var editorText: String = ""
+    @FocusState private var editorFocused: Bool
 
     /// Edge zone width — touches here arm the gesture.
     static let edgeWidth: CGFloat = 24
@@ -46,8 +49,14 @@ struct VoicePushToTalkOverlay: View {
                     .background(.ultraThinMaterial)
                     .transition(.opacity)
 
-                speakingStateView
-                    .padding(.horizontal, 32)
+                Group {
+                    if phase == .reviewing {
+                        reviewStateView
+                    } else {
+                        speakingStateView
+                    }
+                }
+                .padding(.horizontal, 32)
             }
         }
         .animation(.spring(response: 0.20, dampingFraction: 0.82),
@@ -163,6 +172,55 @@ struct VoicePushToTalkOverlay: View {
     }
 
     @ViewBuilder
+    private var reviewStateView: some View {
+        VStack(spacing: 12) {
+            TextEditor(text: $editorText)
+                .scrollContentBackground(.hidden)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                .frame(minHeight: 100, maxHeight: 240)
+                .padding()
+                .focused($editorFocused)
+
+            HStack {
+                Button("Cancel") {
+                    phase = .dismissed
+                    editorText = ""
+                    let h = UIImpactFeedbackGenerator(style: .soft)
+                    h.impactOccurred()
+                }
+                .buttonStyle(.bordered)
+
+                Spacer()
+
+                Button("Send") {
+                    commitToActiveTerminal(editorText)
+                    phase = .dismissed
+                    editorText = ""
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(editorText.isEmpty)
+            }
+            .padding(.horizontal, 16)
+        }
+        .padding(.bottom, 16)
+    }
+
+    /// Type each character of `text` into the active PTY at ~60 chars/sec.
+    /// No automatic trailing newline (per spec § 9 routing).
+    private func commitToActiveTerminal(_ text: String) {
+        guard let session = appState.targetTerminal else { return }
+        Task { @MainActor in
+            for char in text {
+                let bytes = Array(String(char).utf8)
+                session.write(ArraySlice(bytes))
+                try? await Task.sleep(for: .milliseconds(17))  // ~60 chars/sec
+            }
+        }
+        let h = UIImpactFeedbackGenerator(style: .heavy)
+        h.impactOccurred()  // .commit haptic
+    }
+
+    @ViewBuilder
     private var waveformBars: some View {
         HStack(spacing: 4) {
             ForEach(0..<10, id: \.self) { i in
@@ -209,6 +267,9 @@ struct VoicePushToTalkOverlay: View {
 
         case .engagedVoice:
             updateZone(from: value)
+
+        case .reviewing:
+            break  // edge-drag ignored while review editor is open
         }
     }
 
@@ -219,8 +280,21 @@ struct VoicePushToTalkOverlay: View {
         }
         if phase == .engagedVoice {
             speech.stop()
+            // T6 will add directional routing; for now, all releases go to review
+            // except in cancel/send zones — those just dismiss for now (T6 handles them).
+            switch currentZone {
+            case .edit, .middle:
+                editorText = speech.transcript
+                phase = .reviewing
+                editorFocused = true
+            case .send, .cancel:
+                // T6 will implement send-commit and cancel-discard.
+                // For T5, just dismiss without committing.
+                phase = .dismissed
+            }
+        } else {
+            phase = .dismissed
         }
-        phase = .dismissed
         currentZone = .middle
     }
 
