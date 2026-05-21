@@ -516,6 +516,7 @@ final class AppState {
             config: config,
             password: currentPassword()
         )
+        session.tmuxClient = client   // needed by fetchOlderHistory (spec § 2)
         session.onClose = { [weak self] _ in
             guard let self else { return }
             self.warmTerminals.removeValue(forKey: key)
@@ -549,6 +550,9 @@ final class AppState {
         }
 
         let session = TerminalSession(mode: mode, config: config, password: currentPassword())
+        if case .tmuxAttach = mode {
+            session.tmuxClient = client   // needed by fetchOlderHistory (spec § 2)
+        }
         session.onClose = { [weak self] _ in
             guard let self else { return }
             self.warmTerminals.removeValue(forKey: key)
