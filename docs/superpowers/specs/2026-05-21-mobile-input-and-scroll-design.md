@@ -64,43 +64,42 @@ implemented in SwiftTerm and need only to be re-enabled.
 
 ## Design Overview
 
-### 1. Input mode: `direct` vs `buffered`
+### 1. Unified direct-typing input model
 
-A new piece of session-scoped state:
+The prior draft had two input modes (`direct` and `buffered`) with a
+long-press toggle to switch between them. Dogfooding showed this was
+over-engineered: the user actually wants **direct typing always** for
+shell ergonomics (autosuggest, history search, tab completion), with
+a separate, gesture-summoned **edit overlay** for IME composition and
+multi-line prompt drafting (§ 9). Single model, no per-session state.
 
-```swift
-enum InputMode { case direct, buffered }
-```
+#### What this means concretely
 
-Default per session type:
+- **`SwiftTerm.TerminalView` always accepts first-responder** when an
+  active session is open. Tapping the terminal pops the soft keyboard
+  and routes keystrokes via `UIKeyInput` straight to the PTY.
+- **`NoFocusTerminalView` subclass is deleted.**
+- **`InputBar` is drastically simplified** — see § 4. It loses the
+  text field, the mic button, the expand button, and the trailing
+  send/paperclip. What remains: a **keyboard toggle** on the left and
+  the **special-keys horizontal scroll** filling the rest.
+- **Multi-line / IME composition** lives in an edit overlay summoned
+  by the left-edge gesture (§ 9). Two paths in: with voice (hold +
+  speak + release downward) or without voice (swipe + immediate
+  downward flick — opens an empty editable text field).
+- **No `InputMode` enum, no `inputModes` dict, no `inputMode(for:)`,
+  no `toggleInputMode(for:)`.** All deleted from `AppState`.
+- **Long-press on the keyboard toggle button no longer does anything
+  special** — it's a plain tap target (show/hide keyboard).
 
-| Session type | Default mode | Why |
-|---|---|---|
-| Direct SSH shell | `.direct` | Users want shell hints/completion as they type |
-| tmux session | `.buffered` | Users compose multi-line prompts for Claude Code etc. |
+#### Trade-off vs the rejected dual-mode design
 
-Manual override: **long-press the keyboard toggle button** in `InputBar`
-flips the mode for the active session. Toggle persists per-session for
-the lifetime of the warm terminal; resets to the per-type default when
-the session is killed.
-
-Behavior matrix:
-
-|  | `.direct` | `.buffered` |
-|---|---|---|
-| `SwiftTerm.TerminalView.canBecomeFirstResponder` | true | false |
-| InputBar layout | **single row** — text field removed; the special-keys horizontal scroll moves into its middle slot | two rows (current): special-keys row on top, text-field row below |
-| Typing on soft keyboard | flows directly into PTY via `UIKeyInput` | accumulates in InputBar; send on submit |
-| Mic button | dictation bytes flow directly into the PTY | inserts transcript into the text-field buffer (current) |
-| Trailing button | paperclip / file transfer only (no "send") | send when text non-empty, paperclip when empty (current) |
-| Soft keyboard auto-shows when terminal tapped | yes | no (must tap keyboard button) |
-
-Vertical-space win for `.direct`: collapsing two rows to one frees roughly
-46pt for the terminal grid — meaningful on iPhone in landscape.
-
-`NoFocusTerminalView` is removed. `TerminalHostView` instead tells the
-underlying `TerminalView` whether it can accept first-responder based on
-the current mode.
+The dual-mode plan optimized for the LLM-chat case (buffered text in
+InputBar that you edit before sending). Now that case is satisfied by
+the edit overlay instead — same outcome, gated by one gesture. The
+benefit is uniformity: every input path eventually reaches the PTY
+the same way, shell hints work everywhere, and the bottom bar reclaims
+~46pt for the terminal regardless of session type.
 
 ### 2. Scrollback: right-edge-summoned scroll wheel (one-handed)
 
@@ -209,25 +208,129 @@ is up:
    `.buffered` mode, the InputBar's existing keyboard-height padding
    already does the right thing; we just need to not fight it.
 
-### 4. Special keys row and accessory
+### 4. Bottom bar = keyboard toggle + special keys (single row)
 
-The special keys row (`specialKeysRow` in `InputBar`) is always reachable
-without summoning the soft keyboard — the user often needs Esc / ⌃C /
-arrows while watching a running process. We do **not** move it to
-`inputAccessoryView`-only (which would hide it when the keyboard is down).
+With the unified direct-typing model (§ 1), the active-session bottom
+bar reduces to two elements:
 
-Its position depends on mode:
+```
+┌──────────────────────────────────────────────────────────────┐
+│ [⌨]   Esc Tab Enter ⌫ Ctrl ← ↓ ↑ → ⌃A ⌃C ⌃D ⌃Z ... (scroll) │
+└──────────────────────────────────────────────────────────────┘
+   40pt keyboard toggle | horizontal scroll of CustomKey buttons
+```
 
-- **`.buffered` mode** (current): horizontal scroll row pinned above the
-  text-field row. Two rows total in the InputBar stack.
-- **`.direct` mode**: the row moves down into the middle slot of the now
-  single-row InputBar (where the text field used to sit), flanked by the
-  keyboard button on the left and Mic/Paperclip on the right. The
-  horizontal-scroll geometry, sizing and `CustomKey` plumbing are
-  unchanged — only the parent slot changes.
+#### Keyboard toggle (40pt, leftmost)
 
-Same byte-array `CustomKey` plumbing sends to the active PTY in both
-modes.
+The user explicitly wants this preserved — "我有时候可能不喜欢展开这个
+键盘".
+
+- **Keyboard up at tap** → resign first-responder from SwiftTerm so the
+  soft keyboard dismisses, but the underlying view keeps the
+  conceptual focus (cursor renders, special-keys-row bytes still go
+  to PTY, hardware keyboard still types if attached). Icon flips to
+  `keyboard`.
+- **Keyboard down at tap** → make SwiftTerm first responder again, soft
+  keyboard pops up. Icon flips to `keyboard.chevron.compact.down`.
+- Same 32–40pt circular button styling as the current
+  `keyboardToggleButton`. `.tap` haptic on press.
+
+The system rule for soft keyboard is "first responder + `UIKeyInput`
+conformance ⇒ keyboard shows." So toggle is: when on, terminal is
+first responder; when off, no view holds first-responder (we
+explicitly `resignFirstResponder` the terminal view).
+
+#### Special keys scroll (rest of the bar)
+
+The existing `specialKeysRow` from `InputBar` — a horizontal scroll
+of `CustomKey` buttons. Each key sends its `bytes` directly to the
+active PTY when tapped (current behaviour, unchanged). The default
+key set gets one addition: **`Enter`** (sends `[0x0D]`) — important
+because in direct-typing mode the user often hides the keyboard to
+watch output but still wants to confirm a prompt.
+
+Updated default `inputBarKeys`:
+
+```swift
+static let defaultInputBarKeys: [CustomKey] = [
+    CustomKey(label: "Esc",   bytes: [0x1B]),
+    CustomKey(label: "Tab",   bytes: [0x09]),
+    CustomKey(label: "Enter", bytes: [0x0D]),   // ← NEW
+    CustomKey(label: "⌫",     bytes: [0x7F]),
+    CustomKey(label: "Ctrl",  bytes: [], isCtrlModifier: true),
+    // arrows + ⌃A/C/D/E/L/R/U/W/Z … (unchanged)
+]
+```
+
+#### Removed from InputBar
+
+The following are **deleted** from `InputBar.swift` along with their
+state and callbacks:
+
+- Text field (`InputTextView` integration)
+- Expand button (`expandToggleButton`)
+- Backspace overlay (was an overlay on the text field)
+- Mic button (`MicButton`) — voice now lives in § 9 via left-edge swipe
+- Trailing action button (`TrailingActionButton`) — send button is
+  obsolete (no buffer to send); paperclip moves to capsule chrome
+  (see § 4b)
+- Voice strip (recording indicator) — voice has its own full overlay
+  in § 9
+- `isExpanded` / `keyboardVisible` / `lastTranscriptCount` /
+  `showFileImporter` / `showTransferMenu` / `showServerBrowser` /
+  `downloadedFileURL` / `initialBrowserPath` state — all gone
+- The `disabled(...)` modifier that grayed the whole bar when
+  `targetTerminal == nil` — kept (still useful)
+
+What remains in `InputBar.swift`: ~60 lines holding the
+keyboard-toggle button + specialKeysRow + the disabled guard. A
+significant cleanup.
+
+### 4b. Capsule chrome — paperclip "Dynamic Island" circle
+
+The paperclip / file-upload entry point can no longer live in the
+InputBar (no trailing button slot). Per user: "你可以放到标题栏 ... 类
+似于灵动岛添加一个圆圈". Add a **separate floating circle to the left
+of `CapsuleTitleBar`**, mimicking the Dynamic Island visual idiom:
+
+```
+   ┌─────┐         ┌────────────────────────────────┐
+   │ 📎  │   [⇆]   │ Display Name              ⟩ ⌥ │
+   └─────┘         └────────────────────────────────┘
+   36pt           the existing capsule (§ 7 + § 8)
+   floating
+   circle
+```
+
+- 36pt diameter circle, `.ultraThinMaterial` background + 0.5pt
+  white-stroke outline + soft shadow (matches the capsule's chrome)
+- 6pt gap between this circle and the main capsule
+- Visible only when a session is active (i.e. same condition as the
+  capsule itself)
+- Glyph: `paperclip` (SF Symbol), 16pt semibold, secondary tint
+
+Actions:
+
+| Gesture | Behaviour |
+|---|---|
+| **Tap** | Opens the system `fileImporter` for uploading to the active session's `pane_current_path`. Same flow that was previously triggered by the empty-text-field paperclip in `InputBar`. |
+| **Long-press** | Confirmation dialog with two options: **Upload from device** (default tap action) and **Cancel**. Browsing server files lives in the file-browser feature, not here — keeps responsibilities clean. |
+
+#### Relationship to the file-browser feature
+
+These are complementary, not overlapping:
+
+| Concern | Entry point |
+|---|---|
+| Upload device → server | 📎 floating circle (this section) |
+| Browse remote files in-place at cwd | Long-press on the **capsule name** → "Browse current path" (file-browser spec) |
+| Persistent server browse (multiple paths) | Drawer entries of type `BrowserSession` (file-browser spec) |
+| In-app preview of remote files | `QLPreviewController` inside any browser surface (file-browser spec) |
+
+The 📎 circle is pure upload — no "Browse server" option in its menu
+(removed from the legacy paperclip behaviour). That keeps it
+discoverable and single-purpose. Users who want to browse server
+files use the dedicated affordances above.
 
 ### 5. Custom snippets and macro keys
 
@@ -295,13 +398,9 @@ Generator instances are cached on the host view (creating per-event is
 the common haptic-feels-laggy bug). All generators are `prepare()`d
 when the wheel starts to summon or a pinch begins.
 
-Mode-toggle haptics (long-press keyboard button):
-
-- 0.0s–0.3s of press: nothing (avoid false triggers)
-- 0.3s in: start "charging" — `.soft` every 80ms with rising intensity
-- Toggle commits: `.medium` impact for `.buffered` ("one firm click"),
-  double `.medium` ~70ms apart for `.direct` ("da-da", distinguishes it
-  by feel without looking)
+Keyboard toggle (§ 4) is now a plain tap target — `.tap` haptic on
+press, no charging / mode-toggle haptics (§ 1's dual-mode design was
+removed).
 
 **Optional Phase 2:** Core Haptics continuous texture during fast scroll
 (low-amplitude `CHHapticEngine` continuous event whose intensity scales
@@ -413,23 +512,83 @@ center on iPad, etc.) — fewer accidents.
 └──────────────────────────────────────────────────┘
 ```
 
-Grid columns by size class — **density-first**, matching the user's
-explicit ask "尽可能显示更多的会话" and "每个会话的内容也要显示的稍
-微多一点":
+Grid layout — **zero-gutter tiled wall**, column-count-driven, rows
+auto-flow, vertical scroll if cards overflow. Matches the user's
+phrasing "我只管说我一行有多少个，然后剩下的就是按次去排开就好了 ...
+我可以进行上下滑动":
 
-| Class | Columns | Card aspect | Thumbnail rows × cols | Thumbnail font | Gutter |
-|---|---|---|---|---|---|
-| `.compact` portrait (iPhone) | 3 | 2:3 | ~24 × 14 | 4pt Menlo | 6pt |
-| `.compact` landscape (iPhone landscape) | 5 | 1:1 | ~16 × 16 | 4pt Menlo | 5pt |
-| `.regular` portrait (iPad portrait) | 4 | 2:3 | ~28 × 18 | 4pt Menlo | 10pt |
-| `.regular` landscape (iPad landscape, full-width) | 5 | 2:3 | ~28 × 20 | 4.5pt Menlo | 10pt |
+- **No gutter between cards.** Adjacent cards share a 0.5pt hairline
+  divider (`Color.secondary.opacity(0.35)`). Cards form a flush tiled
+  wall — a live "terminal wall" feel, like a tmux pane layout
+- **User picks the COLUMN count only.** Rows are auto-flow — if the
+  user has 17 sessions and picked 3 columns, that's a 3×6 grid where
+  the last row has 17 - 15 = 2 cards + the "╋ New" tile. No
+  requirement that "everything fits on one screen"; the grid is
+  `LazyVGrid` inside a `ScrollView`, so users scroll vertically when
+  it overflows
+- **Card aspect ratio stays constant** regardless of how many rows —
+  each card is `cardWidth × cardWidth × 1.5` (3:2 portrait or 1:1 in
+  landscape, deriving cardWidth from `screenWidth / gridColumns`)
+- Stored as `gridColumns: Int` in `ConnectionConfig`, valid range
+  2–6, defaults per size class below
+- **Pinch on grid changes density.** Pinch-in (fingers come together)
+  → `gridColumns + 1` (denser/smaller); pinch-out → `gridColumns - 1`
+  (sparser/larger). Clamped to [2, 6]. Soft impact on each step
+
+Default `gridColumns` if user hasn't set:
+
+| Class | Default | Card aspect (auto) | Thumbnail rows × cols at default | Thumbnail font |
+|---|---|---|---|---|
+| `.compact` portrait (iPhone) | 3 | 2:3 (taller, auto from width) | ~24 × 14 | 4pt Menlo |
+| `.compact` landscape (iPhone landscape) | 5 | ~1:1 | ~16 × 16 | 4pt Menlo |
+| `.regular` portrait (iPad portrait) | 4 | 2:3 | ~28 × 18 | 4pt Menlo |
+| `.regular` landscape (iPad full-width) | 5 | 2:3 | ~28 × 20 | 4.5pt Menlo |
+
+When `gridColumns` is overridden by the user (or via pinch), all four
+size-class defaults are bypassed for that device — column count is
+constant across orientations.
+
+**Card content layout** (zero-gutter means no chrome can be on the
+card outside its rectangle, so name/menu/status all live as overlay
+chips on top of the thumbnail):
+
+```
+┌──────────────────────────────────────┐
+│ [●dev-server]              🟢  [⋯]   │  ← floating chips at top corners
+│                                       │     (10pt SF Mono name on ultraThinMaterial,
+│  $ tail -f /var/log/nginx.log         │      6pt padding, capsule shape)
+│  2026-05-21 09:12 OK                  │
+│  2026-05-21 09:13 OK                  │
+│  Starting next batch…                 │
+│  [pattern of small text fills card]   │
+└──────────────────────────────────────┘
+```
+
+- **Floating name chip** top-left: capsule with `.ultraThinMaterial`
+  background, 10pt SF Mono name truncated to 14 chars, 6pt horizontal
+  + 3pt vertical padding. Status dot prepended (color encoding per
+  the earlier table). Casts a 4pt blur shadow for legibility against
+  any thumbnail content
+- **Floating ⋯ button** top-right: 22×22pt circle with the same
+  material. Tap → context menu (rename / deactivate / delete)
+- **Thumbnail** fills the entire card rectangle, including behind the
+  chips — chips are translucent so the live content shows through
+  faintly, reinforcing the "this is a window into a real session"
+  feel
 
 The Menlo glyphs at 4pt on 3x retina (≈ 12px tall) are below the
 "comfortable reading" threshold, but the thumbnails are **pattern-
-recognition surfaces**, not reading surfaces — same role as a code
-minimap. The user sees the shape of prompts, the column of timestamps,
-the burst of red error text, *without* reading individual chars. A
-glanceable "is anything happening here?" is the goal.
+recognition surfaces**, not reading surfaces. Users see the shape of
+prompts, the column of timestamps, the burst of red error text —
+without reading individual chars.
+
+**Drag-to-reorder visual on zero-gutter grid** — since cards are
+flush, the standard "make space at drop position" animation needs a
+zero-gutter-friendly variant: the hairline divider at the projected
+drop position bolds to 2pt and tints accent color, and cards on
+either side shift 4pt away from it. Drop → divider snaps back to
+0.5pt; the dropped card slides into place. Visual cue is the
+divider, not gutter expansion.
 
 The "╋ New" tile is always the last card; tapping it opens the
 existing three-way "新建" confirmation dialog (tmux / direct shell /
@@ -442,24 +601,46 @@ as the old § 8 plan, just used here in a permanent grid instead of a
 transient overlay. Top 24pt is name + type badge (`[tmux]` /
 `[shell]` / `[browser]`); rest is a `TerminalThumbnailView`.
 
-**Thumbnail source** (depends on warm state) — every card refreshes
-in real time so the grid is **never a static snapshot**, per user's
-explicit ask "我希望它是动态更新的，不要说是一个静止界面":
+**Rendering architecture — one view per warm session, scaled.** This
+follows the iOS App Switcher / WindowScene pattern: each warm
+terminal has exactly **one** `TerminalHostView` in the view
+hierarchy, period. Its geometry (frame, scaleEffect, position)
+animates between "card slot in grid" and "fullscreen" based on
+`appState.activeKey`. **No duplicate rendering.** SwiftTerm draws
+once per content update; the grid view is the same bitmap scaled
+via `CALayer.transform` — a GPU operation, effectively free.
+
+This satisfies the user's "缩小的时候，整个布局是跟我点开是一样的" —
+the card *is* the active view, just at a smaller scale. The relative
+positions of every glyph, cursor, prompt, and ANSI region match
+exactly between card and full view because they are literally the
+same layer tree.
 
 | Card state | Source | Refresh |
 |---|---|---|
-| Warm tmux | SwiftTerm buffer of the warm session | `onBytes` callback, coalesced 60ms (real-time as the agent types) |
-| Warm direct shell | SwiftTerm buffer | same |
-| **Cold tmux** | `tmux capture-pane -p -t <session>` polled every **2.5s** while grid is foreground | 2.5s timer, paused when app backgrounded or active session foregrounded |
-| Cold direct shell | "Tap to start" placeholder (no remote state to mirror) | n/a |
-| Cold tmux, last known | Persisted last polled snapshot (so re-launch shows something) | overwritten on next poll |
+| **Warm** tmux / direct shell | The session's actual `TerminalHostView`, scaled to fit the card slot via `.scaleEffect`. Single rendering — same view used at full scale when entered | `onBytes` callback on the live SwiftTerm engine (coalesced 60ms), drives the source-of-truth render that the card and fullscreen both observe |
+| **Cold** tmux | `tmux capture-pane -p -t <session>` polled every **2.5s** into a lightweight `TerminalThumbnailView` (its own small renderer — fallback path used only when no live SwiftTerm exists for this key) | 2.5s timer, paused when app backgrounded or active session foregrounded |
+| **Cold** direct shell | "Tap to start" placeholder — no remote state to mirror | n/a |
+| Cold tmux, last known | The previously polled snapshot is persisted so re-launch shows something | overwritten on next poll |
 
 The cold-tmux poll uses the same SSH channel that already lists
-sessions; one `capture-pane` per session per 2.5s is well under the
-SSH-channel capacity. For a typical 5-session setup that's ~2 SSH
-commands per second total — invisible cost. The status dot updates
-on every poll/onBytes tick, so the user can scan the grid and
-immediately see what changed.
+sessions; one `capture-pane` per cold session per 2.5s is well under
+the SSH-channel capacity. For a typical 3 warm + 3 cold tmux setup,
+that's ~1 SSH command per second total — invisible cost. Warm
+sessions don't poll at all (their card observes the live engine).
+
+The grid is **never a static snapshot**, per user's ask "我希望它是
+动态更新的". Status dots update on every poll/onBytes tick, so users
+can scan the grid and immediately see what changed.
+
+**Activation on tap from cold state:** when the user taps a cold tmux
+card, the SessionCard view stays in place while `tapCard` warms the
+session in the background (LRU-evicting if needed). On the first
+`onBytes` callback (≈ within 200ms over LAN), the
+`TerminalThumbnailView` swaps for the real `TerminalHostView` at the
+same scale. The matched-geometry zoom-in then animates the warm view
+to fullscreen. The thumbnail-to-live swap is hidden inside the
+zoom — the user sees one smooth scale-up.
 
 A subtle **status indicator** on each card (top-left corner dot)
 encodes activity heuristically:
@@ -528,8 +709,8 @@ region:
 - ✅ Terminal area (the SwiftTerm view)
 - ❌ Left 80pt (reserved for voice push-to-talk; horizontal swipe-in)
 - ❌ Right 56pt (reserved for scroll wheel; horizontal swipe-in)
-- ❌ InputBar / special-keys row (text field needs free single-finger
-  drag for cursor positioning in buffered mode)
+- ❌ InputBar / special-keys row (special-keys taps shouldn't trigger
+  zoom-out; the row is small enough that this exclusion is trivial)
 
 **Direction disambiguation** — after the first 10pt of finger motion,
 classify the gesture:
@@ -662,11 +843,47 @@ scaling). For v1 there's no conflict.
   iOS 16 `.draggable` could support this in theory, but it's not a v1
   use case).
 
-### 9. Left-edge push-to-talk voice input
+### 9. Left-edge gesture: voice input + edit overlay
 
 With the arc switcher removed (§ 8 supersedes it), the left edge is
-unused. Repurpose it as **push-to-talk voice input** — drag from the
-left edge rightward and hold; while held, the microphone is live and
+unused. Repurpose it as the **composition/voice entry point** — drag
+from the left edge rightward; depending on what the user does next,
+either start voice recognition or jump straight to a text-editor
+overlay. Both paths converge on the same edit overlay, which is the
+**only** non-PTY text buffer in the app now that the InputBar's text
+field is gone (§ 1, § 4).
+
+#### Two entry paths
+
+| Path | Gesture | Outcome |
+|---|---|---|
+| **Voice** | Swipe right from left edge **and hold** ≥ 200ms | `SpeechRecognizer.start()` engages; speaking overlay appears; release direction decides the action (↑ send, ↓ edit, ← cancel) |
+| **Type** (no voice) | Swipe right from left edge **and immediately flick downward** without holding still | Skips voice entirely; opens the edit overlay with an empty text field and keyboard up |
+
+Disambiguation: after the engage threshold (40pt right), if the
+finger stays held within a 30pt radius of its current position for
+200ms, we transition to **voice path**. If it instead moves > 60pt
+downward within those 200ms, we transition to **type path**. Either
+classification is sticky — once chosen, the gesture commits to that
+path.
+
+#### Translucent overlay — terminal always visible
+
+The user's explicit constraint: "我希望可以看到我终端的状态，别突然终
+端冒出来的奇怪的东西，然后我不知道". So the overlay does **not**
+fully obscure the terminal — at every state of every path, the live
+terminal renders behind it.
+
+- Backdrop: `.ultraThinMaterial` **only**, no additional dark tint.
+  Material gives a subtle frost; the terminal's text and cursor remain
+  readable underneath (lower contrast, but visible)
+- Text editor (review state) sits on the same translucent backdrop —
+  the editor's own `.background(.thinMaterial)` adds another frost
+  layer just behind the typing area, so the user can still read the
+  terminal in the unblocked regions while typing
+- Zone-entry tints (faint green for ↑ send, faint blue for ↓ edit,
+  faint red for ← cancel) are 0.18 opacity over the material — even
+  with the tint, the terminal is visible
 speech transcribes in real time. Release sends the transcript to the
 active session. This is the "Function-key Siri" pattern from macOS,
 adapted to touch.
@@ -794,9 +1011,14 @@ if new != zone {
 The actual transcript/waveform/big-label views animate off `zone`
 via `if`/`switch` plus `.transition(.scale.combined(with: .opacity))`.
 
-#### Review state UI (default path)
+#### Edit overlay (review state UI)
 
-After release with `voiceAutoSend == false`:
+Reached two ways: (a) voice release in the ↓ zone or middle, or
+(b) the no-voice "type path" — left swipe + immediate downward flick.
+In path (a) the editor opens pre-filled with the transcript; in path
+(b) the editor opens empty and ready for IME input.
+
+Layout:
 
 ```
 ┌────────────────────────────────────────┐
@@ -813,26 +1035,30 @@ After release with `voiceAutoSend == false`:
 └────────────────────────────────────────┘
 ```
 
-- Top: editable `TextEditor` pre-filled with the transcript, caret at
-  the end so the user can keep adding via voice or keyboard
+- Top: editable `TextEditor` — pre-filled with the transcript (voice
+  path) or empty (type path). Caret at the end so the user can
+  immediately keep typing
+- `TextEditor` background is `.thinMaterial` (translucent) so the
+  terminal stays visible behind even the typing area — user can
+  still see what's happening
 - Keyboard auto-presents on overlay entry (focus the field
   immediately)
-- Bottom: **Cancel** (discard, overlay dismisses) and **Send** (commit
-  per mode)
+- Bottom: **Cancel** (discard, overlay dismisses) and **Send**
 - The "🎤 hold to add more voice" affordance: tapping and holding
   anywhere outside the text field re-engages speech recognition,
   *appending* to the existing transcript. Release returns to review.
   This lets users iteratively dictate-edit-dictate.
 
-#### Mode-aware routing on Send
+#### Routing on Send
 
-When Send commits (either via review-overlay button or directly on
-auto-send release):
-
-| Active mode | Behavior |
-|---|---|
-| `.buffered` (tmux default) | Replace InputBar text-field content with the transcript and press the existing send action; overlay dismisses. (Equivalent to typing the whole thing and tapping send.) |
-| `.direct` (direct SSH default) | Type each character of the transcript directly into the PTY at typing-rate-paced intervals (≈ 60 chars/sec). No automatic trailing newline — user can use the special-keys Tab/Enter buttons or speak "newline" themselves. Overlay dismisses immediately; characters arrive in the shell over the next ≈ 1-2s |
+Single behaviour now that there's only one input model (§ 1): type
+each character of the transcript directly into the PTY at
+typing-rate-paced intervals (≈ 60 chars/sec). No automatic trailing
+newline — user explicitly adds one via the Enter special-key (now in
+the default key set, § 4) or types it themselves before pressing
+Send. Overlay dismisses immediately; characters arrive in the shell
+over the next ≈ 1-2s; user can watch them appear in the still-visible
+terminal behind the (now-dismissing) overlay.
 
 #### Speaking-state overlay UI
 
@@ -850,22 +1076,26 @@ auto-send release):
 └────────────────────────────────────────┘
 ```
 
-The hint copy reflects the chosen `voiceAutoSend` setting — "松手编辑"
-when off (default), "松手发送" when on. Lookup in `ConnectionConfig`
-on overlay open.
+Hint copy: "松手编辑" (bottom of screen) and "松手发送" (top of
+screen) appear as zone labels — they're not state-dependent (no more
+`voiceAutoSend` toggle), they're just the directional labels of the
+↑/↓ zones.
 
-- Backdrop: `.ultraThinMaterial` over `Color.black.opacity(0.55)`
-- Waveform: a 10-bar amplitude bar driven by `AVAudioRecorder` /
-  the speech recognizer's audio-level callback, updated at 30Hz
+- Backdrop: `.ultraThinMaterial` **only** — no dark tint. Terminal
+  remains visible underneath at lower contrast (the material is a
+  frost, not an opaque dim)
+- Waveform: a 10-bar amplitude bar driven by the speech recognizer's
+  audio-level callback, updated at 30Hz
 - Transcript: animated as chars stream in; auto-shrinks font size if
   > 4 lines
 - Hints fade in after 0.6s (don't distract first-timers immediately;
   show as scaffolding after a beat)
 
 The overlay sits **above** the input bar and special-keys row (full
-screen) so it can't be obscured by the keyboard. If the keyboard is
-up when voice engages, it stays put — the overlay is opaque enough
-that the keyboard is irrelevant.
+screen) so it can't be obscured by the keyboard. The terminal stays
+visible behind the material — if something unexpected appears in
+the terminal during voice/edit, the user still sees it (their
+explicit ask).
 
 #### Permissions
 
@@ -890,12 +1120,83 @@ anchored drags).
   actions instead of literal text.
 - Pinned wake-word activation.
 
+### 10. Settings reorganization — categorized two-level
+
+The current `SettingsView` is one long `Form` with five flat sections
+(Server / Behaviour / Background / Input Bar Keys / Test). After this
+spec lands we'd add another ~6 toggles to it, pushing it past the
+"scroll-fatigue" threshold. Reorganize as a **two-level navigation**:
+top level is a list of categories, each pushes to a detail screen.
+
+iPhone: `NavigationStack` with push-to-detail per category — standard
+iOS Settings app pattern.
+iPad: `NavigationSplitView` with sidebar + detail pane — uses the
+extra width, lets the user keep one category visible while editing
+another. Same content, layout adapts automatically.
+
+#### Categories
+
+| Category | Icon | Contents |
+|---|---|---|
+| **Server** | `server.rack` | Host, Port, Username, Password, **Test connection** button |
+| **Display** | `square.grid.3x3.fill` | `gridColumns` (stepper 2–6 with live preview thumbnails); auto-scroll-to-bottom toggle; thumbnail font preset (auto/compact/dense) |
+| **Input** | `keyboard` | Speech locale picker (zh-CN / en-US / system); haptic intensity toggle; (future) per-session input preferences |
+| **Shortcuts** | `command.square.fill` | The existing CustomKey editor — list with add/reorder/delete, "Add Key" sheet with preset catalog + raw hex, reset-to-defaults button. Standalone screen because this section was the largest contributor to scroll fatigue |
+| **Advanced** | `slider.horizontal.3` | History tail count stepper; max background warm sessions stepper; (debug) cache directory size + manual purge button |
+
+The top-level list is one `Section` with five `NavigationLink` rows.
+Each row shows icon + category name + a one-line summary of the most
+representative setting (e.g. Server row's summary: "ant@192.168.1.10").
+This makes the home screen scannable.
+
+```
+   ┌────────────────────────────────────┐
+   │ Settings                            │
+   ├────────────────────────────────────┤
+   │  🖥  Server          ant@192.168…  ⟩│
+   │  ▦   Display        4 columns      ⟩│
+   │  ⌨   Input          en-US           ⟩│
+   │  ⌘   Shortcuts      17 keys        ⟩│
+   │  ⚙   Advanced                      ⟩│
+   └────────────────────────────────────┘
+```
+
+#### Live editing vs. confirm-to-save
+
+The current Settings uses a draft-then-save pattern (Cancel /
+Save in the toolbar). With multi-screen navigation, the draft pattern
+gets awkward (Cancel where?). Switch to **live editing with
+auto-save**: every change writes to `appState.config` immediately,
+which persists on the next event loop tick. Network-affecting fields
+(host/port/username/password) still require explicit "Apply &
+Reconnect" because changing them mid-session needs reconnection.
+
+So Server gets a special-case bottom button "Apply & Reconnect" when
+any of its four fields has unsaved changes. Other categories — no
+save button, changes are live.
+
+This matches iOS Settings (no Save button anywhere — toggles take
+effect immediately).
+
+#### Implementation
+
+- `SettingsView.swift` becomes the top-level list view
+- Five new files: `SettingsServerView.swift`,
+  `SettingsDisplayView.swift`, `SettingsInputView.swift`,
+  `SettingsShortcutsView.swift`, `SettingsAdvancedView.swift`
+- Shared `SettingsModelEnvironment` (an `@Observable` wrapper around
+  `appState.config` for child views to bind to without prop-drilling)
+- `NavigationSplitView` only kicks in on `.regular` size class
+
+## Implementation Sketch (file-level)
+
 | File | Change |
 |---|---|
-| `Models/AppState.swift` | Add `inputModes: [WarmKey: InputMode]` + `inputMode(for:)`, `toggleInputMode(for:)`. Default-resolves per session type. Add `previousActiveKey: WarmKey?`, populate in `enter(_:)`, expose `swapToPrevious()`. Clear it on `deactivate` / `killSession` / `removeDirectShell` when the dead key matches. |
+| `Models/AppState.swift` | Add `previousActiveKey: WarmKey?`, populate in `enter(_:)`, expose `swapToPrevious()`. Clear it on `deactivate` / `killSession` / `removeDirectShell` when the dead key matches. **No `InputMode` / `inputModes` / `toggleInputMode` — single direct-typing model per § 1.** |
 | `Views/TerminalHostView.swift` (setup) | Configure SwiftTerm's internal scrollback buffer to 10,000 lines during `TerminalView` init. |
-| `Views/TerminalHostView.swift` | Drop `NoFocusTerminalView`. New `directInputActive` binding drives `canBecomeFirstResponder`, `isScrollEnabled`, `pan` recognizer touch-count, two-finger pan recognizer wiring. |
-| `Views/InputBar.swift` | Long-press on keyboard toggle button → `appState.toggleInputMode(...)`. When mode is `.direct`: hide text field + trailing-send entirely; move `specialKeysRow` into the middle slot of a single-row layout. Mic stays but routes dictated bytes directly to PTY. Buffered mode unchanged. |
+| `Views/TerminalHostView.swift` | Drop `NoFocusTerminalView` — SwiftTerm is always first-responder when an active session is open (§ 1). Wire `isScrollEnabled = true` for SwiftTerm's UIScrollView, but the wheel (§ 2) drives its `contentOffset` rather than direct user pan. |
+| `Views/InputBar.swift` | **Major slim-down** per § 4: keep only the keyboard toggle button + `specialKeysRow`. Delete: text field, expand button, mic button, trailing send/paperclip, voice strip, all the associated `@State` and callbacks. ~60 lines remain. |
+| `Views/CapsuleChromeView.swift` (new, or inside `CapsuleTitleBar.swift`) | Add the 36pt floating paperclip circle to the left of the capsule per § 4b. Tap = file importer at `paneCurrentPath`. |
 | `Views/DrawerListView.swift` | Auto-collapse `CapsuleTitleBar` when `keyboard.height > 0`. Drop `ScrollbackWheelOverlay` reference. Switch home view from list to grid; remove activation-toggle UI (see § 9). Replace drawer-slide animation with matched-geometry zoom transition. |
 | `Views/ScrollbackWheelOverlay.swift` | **Delete.** |
 | `Views/ScrollWheelOverlay.swift` | **New.** Right-edge-summoned scroll wheel per § 2. Drives `contentOffset` of the active terminal's UIScrollView with velocity-adaptive line-per-pt mapping + spring inertia. Wheel renders as a 56pt-wide vertical knurled strip with position thumb; never covers more than the rightmost edge. |
@@ -929,8 +1230,7 @@ anchored drags).
 
 ## Testing
 
-- **Unit:** `AppState.inputMode(for:)` default-resolution + toggle
-  semantics; `CustomKey` encoder for snippet/Tmux-prefix/Ctrl-combo/raw
+- **Unit:** `CustomKey` encoder for snippet/Tmux-prefix/Ctrl-combo/raw
   templates; `previousActiveKey` ping-pong invariant across two
   `enter()` calls, and that it's cleared on `deactivate` of the
   target; `AppState.tapCard` correctly auto-activates a cold session,
