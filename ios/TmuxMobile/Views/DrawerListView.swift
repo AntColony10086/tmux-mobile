@@ -337,9 +337,9 @@ struct DrawerListView: View {
         .padding(.bottom, keyboard.height)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .animation(.easeOut(duration: 0.22), value: keyboard.height)
-        .overlay(alignment: .topLeading) {
+        .overlay(alignment: .trailing) {
             if appState.arcPreviewKey == nil && appState.popupTerminal == nil {
-                ScrollbackWheelOverlay()
+                ScrollWheelOverlay()
             }
         }
         .overlay(alignment: .topTrailing) {
