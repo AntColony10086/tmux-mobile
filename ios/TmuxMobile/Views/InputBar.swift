@@ -47,7 +47,8 @@ final class KeyboardObserver: ObservableObject {
 ///     Typing goes directly to the PTY via SwiftTerm; no buffered text field.
 struct InputBar: View {
     @Environment(AppState.self) private var appState
-    @State private var keyboardVisible: Bool = false
+    @StateObject private var keyboardObserver = KeyboardObserver()
+    private var keyboardVisible: Bool { keyboardObserver.height > 0 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -73,7 +74,11 @@ struct InputBar: View {
     private var keyboardToggleButton: some View {
         Button {
             Haptics.tap()
-            keyboardVisible.toggle()
+            if keyboardVisible {
+                appState.targetTerminal?.requestUnfocus()
+            } else {
+                appState.targetTerminal?.requestFocus()
+            }
         } label: {
             Image(systemName: keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard")
                 .font(.system(size: 22, weight: .semibold))
