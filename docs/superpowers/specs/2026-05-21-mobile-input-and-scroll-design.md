@@ -281,7 +281,120 @@ as the right-side toggle.
 This piggybacks on `AppState`'s existing observability — no new model
 plumbing needed.
 
-## Implementation Sketch (file-level)
+### 8. Session switcher redesign — swipe-summoned, thumbnail-driven
+
+The existing `ArcSwitcherOverlay` couples three things into one
+continuous gesture: summon, scrub, and commit all happen while the
+finger is held down. After dogfooding it's clear that's the smoothness
+ceiling. Fix: split the three phases into independent actions so the
+finger can leave the screen between them, and replace the abstract
+colored dots with live terminal thumbnails so users identify sessions
+by *what they look like* instead of by remembered order.
+
+#### Phase model
+
+| Phase | Trigger | Visual / haptic |
+|---|---|---|
+| **Summon** | Right-edge one-finger leftward swipe > 40pt horizontal | Backdrop dim fades in (`.ultraThinMaterial` over `Color.black.opacity(0.45)`), cards stagger-in from off-screen-right with 35ms delay between cards (0.28s spring), `.medium` impact |
+| **Browse** | One-finger vertical pan anywhere on screen (no edge constraint) | Arc rotates continuously; focused-card scale 1.4× and full opacity; off-focus cards 0.85× and 0.55 opacity. `UISelectionFeedbackGenerator.selectionChanged()` per integer focus crossing |
+| **Commit** | Tap any card (focused or not — taps on off-focus cards jump-then-commit in one action) | Selected card scales up to 1.55× then fades; underlying drawer body crossfades to the new active session in 0.18s; `.commit` haptic |
+| **Cancel** | Right-edge rightward swipe **or** tap on empty backdrop **or** Esc on hardware keyboard | Cards stagger out to the right, backdrop fades; no haptic on cancel |
+
+The summon trigger gets a 40pt horizontal-motion threshold to
+distinguish from accidental edge brushes (the current implementation
+fires on any edge touch, which is part of the felt jankiness).
+
+#### Card content and dynamic thumbnails
+
+Each card shows:
+
+```
+┌──────────────────────┐
+│ ● tmux-1     [tmux]  │  ← name + type badge (top 24pt)
+│ ────────────────────│
+│ $ tail -f /var/log…  │
+│ 2026-05-21 09:12 OK  │  ← live thumbnail body, ~15 cols × 10 rows
+│ 2026-05-21 09:13 OK  │     at 4-6pt monospace, 0.85 opacity, 0.65
+│ Starting next batch… │     contrast against card background
+│ ▍                    │
+└──────────────────────┘
+```
+
+The thumbnail is rendered from the same `SwiftTerm.Terminal` model the
+live drawer view is using — no separate snapshot pipeline. A small
+`TerminalThumbnailView` (`UIViewRepresentable` over a minimal
+`UIView` that reads `terminal.buffer.lines` and draws them with
+`Menlo-Regular` at 5pt) is instantiated per warm session.
+
+Refresh cadence: **driven by the terminal's `onBytes` callback**, not a
+timer. When new output arrives, the thumbnail invalidates and redraws.
+This is cheaper than 500ms polling (free in idle sessions) and feels
+strictly more responsive (you see characters appear as the agent
+types). Coalesced via `DispatchQueue.main.asyncAfter` at 60ms to avoid
+redrawing on every byte.
+
+For cold sessions (in `sessions` but not in `warmTerminals`) the card
+shows a "tap to activate" placeholder — still useful for muscle-memory
+selection.
+
+#### Adaptive sizing (iPhone vs iPad)
+
+Driven by `@Environment(\.horizontalSizeClass)`:
+
+| Class | Card size | Arc radius | Visible window | Angle step |
+|---|---|---|---|---|
+| `.compact` (iPhone, iPhone landscape, iPad split-view narrow) | 80 × 110pt | 130pt | focused + ±1 (3 cards) | 24° |
+| `.regular` (iPhone Pro Max landscape, iPad full-width) | 130 × 175pt | 220pt | focused + ±2 (5 cards) | 22° |
+
+Geometry check — iPhone portrait (393×852pt): radius 130 + card half-
+width 40 = 170pt inset from right; cards span vertically across ~2 ×
+130 × sin(24°) ≈ 106pt + card height ≈ 216pt total — comfortable. iPad
+portrait (810×1080pt): radius 220 + card width 130 = 350pt inset; cards
+in landscape iPhone (852×393pt): smaller radius keeps the focused card
+near vertical center with the off-focus cards still on-screen.
+
+#### Reusing `ArcSwitcherModel`
+
+The pure-Swift model in `ArcSwitcherModel.swift` already has the math
+for angular layout, scale/opacity falloff, and float-index focusing.
+Keep it. Changes:
+
+- Add `visibleHalfWindow` as a parameter instead of a static constant
+  (1 on compact, 2 on regular).
+- Add `angleStepDegrees` as a parameter (24° / 22°).
+- Add `radius`, `maxScale`, `minScale`, `edgeOpacity` as parameters.
+- The summon-and-release model means `baseIndex` is set at summon time
+  and `focusedIndex` is driven by the *cumulative* drag since summon —
+  not by the original continuous-drag delta. Add a `setFocus(float:)`
+  for direct manipulation by tap-on-off-focus-card.
+
+Model methods stay pure; testability preserved.
+
+#### Interaction details
+
+- **Tap on focused card** is treated as commit-to-current (no-op switch
+  + dismiss). Avoids "I tapped to dismiss but my session changed".
+- **Tap on off-focus card** animates the focus to that card over 0.18s
+  spring **and then** commits. Single user action, no second tap.
+- **During browse**, a long vertical drag past visible-window edges
+  smooth-scrolls more sessions into view (arc keeps rotating
+  beyond ±2). No hard clamp until literally hitting the last session.
+- **Holding still while focused** for 600ms triggers a subtle
+  "ready-to-commit" pulse on the focused card (scale 1.4 → 1.45 → 1.4)
+  — discoverability for "you can release and tap now".
+
+The existing left-side ⇆ swap button (§ 7) stays untouched and
+complements this: ⇆ is the **fast path** (single tap → ping-pong to
+previous), this switcher is the **browse path** (visual identify →
+pick any).
+
+#### Out-of-scope edges
+
+- Card reordering by drag (e.g. dragging tmux-3 above tmux-1) — useful
+  but not v1; current `activationOrder` shows insertion order.
+- "Close session" gesture in the switcher (swipe-up-on-card). v2.
+- Snapshot-on-cold-close persistence (so cold sessions show what they
+  *used to* look like). v2.
 
 | File | Change |
 |---|---|
@@ -296,6 +409,9 @@ plumbing needed.
 | `Networking/TerminalSession.swift` | `fetchOlderHistory(lines:)` — calls `tmux capture-pane -p -S -<start> -E -<end>` and emits the bytes into the existing `onBytes` stream so SwiftTerm renders them at the top of its buffer. |
 | `Views/SettingsView.swift` | New section "Snippets & Macros" with the four entry templates (Snippet / Tmux Prefix / Ctrl combo / Raw bytes). |
 | `Views/CapsuleTitleBar.swift` | Add a leading-side `⇆` button bound to `swapToPrevious()`. Visible only when `previousActiveKey` is set + warm. Same `.commit` haptic + same 32×32 hit target as the trailing popup button. |
+| `Views/ArcSwitcherOverlay.swift` | Major rewrite per § 8: phase model (summon / browse / commit / cancel), one-finger horizontal-swipe summon, hands-off browse, tap-to-commit. Backdrop dim with stagger animation. |
+| `Views/ArcSwitcherModel.swift` | Parameterize `visibleHalfWindow`, `angleStepDegrees`, `radius`, `maxScale`, `minScale`, `edgeOpacity` (move from static constants to instance fields driven by size class). Add `setFocus(float:)` for direct off-focus-card-tap manipulation. Existing pure-Swift tests adjusted; math unchanged. |
+| `Views/TerminalThumbnailView.swift` | **New.** UIViewRepresentable that reads `SwiftTerm.Terminal.buffer` and renders the last N lines at 5pt Menlo into a fixed-size box. Listens on the session's `onBytes` for invalidation, coalesced at 60ms. |
 
 ## Out of Scope (v1)
 
@@ -311,7 +427,10 @@ plumbing needed.
 - **Unit:** `AppState.inputMode(for:)` default-resolution + toggle
   semantics; `CustomKey` encoder for snippet/Tmux-prefix/Ctrl-combo/raw
   templates; `previousActiveKey` ping-pong invariant across two
-  `enter()` calls, and that it's cleared on `deactivate` of the target.
+  `enter()` calls, and that it's cleared on `deactivate` of the
+  target; `ArcSwitcherModel` math with parameterized radius / visible
+  window / angle step matches expected positions and scales (extend
+  existing `ArcSwitcherModelTests`).
 - **Integration:** TerminalSession `fetchOlderHistory` round-trip with a
   recorded tmux server (existing `SSHTmuxClient` test harness).
 - **Manual / device:** mode toggle persistence across session switches;
