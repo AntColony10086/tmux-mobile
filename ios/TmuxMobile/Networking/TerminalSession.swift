@@ -27,6 +27,16 @@ final class TerminalSession {
     /// Fired once when the session ends. `error` is nil on a clean close.
     var onClose: ((Error?) -> Void)?
 
+    /// Called by the InputBar's keyboard-toggle button when it wants the
+    /// terminal view to capture focus (and thus summon the soft keyboard).
+    /// Wired by `TerminalHostView.makeUIView`. Default no-op so the
+    /// session can be constructed before its view is attached.
+    var requestFocus: () -> Void = {}
+
+    /// Mirror of `requestFocus` for dismissing the keyboard. Calls
+    /// `resignFirstResponder` on the terminal view.
+    var requestUnfocus: () -> Void = {}
+
     private let config: ConnectionConfig
     private let password: String
 
