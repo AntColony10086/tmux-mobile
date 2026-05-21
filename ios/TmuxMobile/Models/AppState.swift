@@ -135,6 +135,14 @@ final class AppState {
     /// persisted across app launches, per spec § 3 + 9).
     var directShells: [DirectShell] = []
 
+    /// User-created file-browser sessions (spec § 1 of file-browser).
+    /// In-memory only — not persisted across launches, like DirectShell.
+    var browserSessions: [BrowserSession] = []
+
+    /// Per-browser-session live state (current path, listings).
+    /// Lifetime = `browserSessions`'s lifetime; cleaned up on removal.
+    var browserStates: [UUID: BrowserState] = [:]
+
     /// Currently-open temporary SSH terminal popup, if any. Always
     /// direct-shell mode. Bound to a single tmux session — closes
     /// automatically when that session is no longer active. Spec § 4.
@@ -466,6 +474,52 @@ final class AppState {
         directShells.removeAll { $0.id == id }
     }
 
+    // MARK: - Browser session CRUD
+
+    /// Create a new browser session at the given starting path. Returns
+    /// the new session id. Spec § 2 of file-browser.
+    @discardableResult
+    func createBrowserSession(name: String, startingPath: String) -> UUID {
+        let trimmed = startingPath.trimmingCharacters(in: .whitespaces)
+        let path = trimmed.isEmpty ? "~" : trimmed
+        let session = BrowserSession(
+            id: UUID(),
+            name: name.isEmpty ? defaultBrowserName(for: path) : name,
+            startingPath: path
+        )
+        browserSessions.append(session)
+        browserStates[session.id] = BrowserState(id: session.id, startingPath: path)
+        addToRecentBrowserPaths(path)
+        return session.id
+    }
+
+    /// Remove a browser session and its live state.
+    func removeBrowserSession(id: UUID) {
+        browserSessions.removeAll { $0.id == id }
+        browserStates.removeValue(forKey: id)
+        let key = WarmKey.browser(id)
+        warmTerminals.removeValue(forKey: key)
+        if activeKey == key { activeKey = nil }
+        if previousActiveKey == key { previousActiveKey = nil }
+        lastEnteredAt.removeValue(forKey: key)
+    }
+
+    private func defaultBrowserName(for path: String) -> String {
+        let trimmed = path.hasSuffix("/") && path.count > 1
+            ? String(path.dropLast())
+            : path
+        let last = (trimmed as NSString).lastPathComponent
+        return last.isEmpty ? path : last
+    }
+
+    private func addToRecentBrowserPaths(_ path: String) {
+        var recent = config.recentBrowserPaths
+        recent.removeAll { $0 == path }
+        recent.insert(path, at: 0)
+        if recent.count > 10 { recent = Array(recent.prefix(10)) }
+        config.recentBrowserPaths = recent
+    }
+
     // MARK: - Popup terminal
 
     /// Open a temporary direct-shell popup over the current tmux
@@ -614,7 +668,12 @@ final class AppState {
     /// no-op (UI is expected to gate this — a tap on an unactivated row
     /// shows the "activate first" hint).
     func enter(_ key: WarmKey) {
-        guard warmTerminals[key] != nil else { return }
+        let isWarm: Bool
+        switch key {
+        case .browser(let id): isWarm = browserStates[id] != nil
+        default:               isWarm = warmTerminals[key] != nil
+        }
+        guard isWarm else { return }
         // Auto-close popup if we're switching away from its tmux host.
         if let tmuxId = popupActiveForTmuxId, key.tmuxSessionId != tmuxId {
             closePopup()
@@ -630,7 +689,13 @@ final class AppState {
     /// Tap-on-card flow (§ 8): activate-with-evict + enter. If the key is
     /// already warm, just enter. If not, LRU-evict when at the warm cap
     /// then activate. Final step is always `enter(key)`.
+    /// Browser keys bypass the PTY warming path entirely — no TerminalSession
+    /// is needed; entering is sufficient since browserStates already exists.
     func tapCard(_ key: WarmKey) {
+        if case .browser = key {
+            enter(key)
+            return
+        }
         if warmTerminals[key] == nil {
             if warmTerminals.count >= config.maxWarmSessions {
                 evictLeastRecentlyUsed()
@@ -666,10 +731,15 @@ final class AppState {
     }
 
     /// Swap to the previous active session (⇆ button, spec § 7).
-    /// No-op if `previousActiveKey` is nil or no longer warm.
+    /// No-op if `previousActiveKey` is nil or no longer warm/alive.
     func swapToPrevious() {
-        guard let prev = previousActiveKey,
-              warmTerminals[prev] != nil else { return }
+        guard let prev = previousActiveKey else { return }
+        let isAlive: Bool
+        switch prev {
+        case .browser(let id): isAlive = browserStates[id] != nil
+        default:               isAlive = warmTerminals[prev] != nil
+        }
+        guard isAlive else { return }
         enter(prev)
     }
 
