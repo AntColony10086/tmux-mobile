@@ -43,16 +43,10 @@ final class KeyboardObserver: ObservableObject {
 /// Layout:
 ///   - Horizontal scroll of user-configurable special keys (Esc, Tab, Ctrl,
 ///     arrows, ⌃C, ⌃D, ⌃Z, etc.), sent as raw bytes to the active PTY.
-///   - Bottom row: [keyboard toggle] [InputTextView] [Attach/Send]
-///     where the trailing button morphs between 📎 (when inputText is empty,
-///     tap = file picker, long-press = transfer menu) and ✈️ (send text).
-///
-/// The text view is always first responder when a terminal is active, so
-/// the caret stays visible and the user can tap to position it. The
-/// keyboard button alone controls whether the soft keyboard appears.
+///   - Bottom row: [keyboard toggle] [Attach/Send]
+///     Typing goes directly to the PTY via SwiftTerm; no buffered text field.
 struct InputBar: View {
     @Environment(AppState.self) private var appState
-    @State private var cursorPosition: Int = 0
     @State private var keyboardVisible: Bool = false
 
     @State private var showFileImporter: Bool = false
@@ -74,14 +68,12 @@ struct InputBar: View {
     @State private var initialBrowserPath: String? = nil
 
     var body: some View {
-        @Bindable var bindableAppState = appState
         VStack(spacing: 0) {
             Divider()
             specialKeysRow
             Divider()
             HStack(alignment: .bottom, spacing: 8) {
                 keyboardToggleButton
-                textFieldArea(bindable: $bindableAppState.inputText)
 
                 TrailingActionButton(
                     mode: appState.inputText.isEmpty ? .file : .send,
@@ -171,108 +163,6 @@ struct InputBar: View {
         return cwd
     }
 
-    @ViewBuilder
-    private func textFieldArea(bindable: Binding<String>) -> some View {
-        ZStack(alignment: .topLeading) {
-            if appState.inputText.isEmpty {
-                Text("Type a command…")
-                    .foregroundColor(.secondary)
-                    .padding(.top, 30)
-                    .padding(.leading, 36)
-                    .padding(.trailing, 12)
-                    .padding(.bottom, 8)
-                    .allowsHitTesting(false)
-            }
-            InputTextView(
-                text: bindable,
-                cursorPosition: $cursorPosition,
-                isActive: appState.targetTerminal != nil,
-                keyboardVisible: keyboardVisible,
-                maxHeight: fieldMaxHeight,
-                onSubmit: send,
-                interceptKey: { typed in
-                    // Sticky Ctrl: if armed and a single ASCII letter is
-                    // typed, send Ctrl+letter byte to the PTY and consume
-                    // the keystroke (don't insert into the text field).
-                    guard appState.ctrlArmed,
-                          typed.count == 1,
-                          let scalar = typed.unicodeScalars.first,
-                          scalar.isASCII else { return false }
-                    let code = UInt8(scalar.value)
-                    var ctrlByte: UInt8? = nil
-                    if code >= 0x41 && code <= 0x5A {
-                        ctrlByte = code - 0x40   // A=1 ... Z=26
-                    } else if code >= 0x61 && code <= 0x7A {
-                        ctrlByte = code - 0x60   // a=1 ... z=26
-                    }
-                    if let b = ctrlByte {
-                        sendBytes([b])
-                        appState.markCtrlAutoDisarmed()
-                        return true
-                    }
-                    return false
-                }
-            )
-        }
-        // Compact mode: 40-62pt (1-2 lines, content-driven via
-        // AutoResizingTextView's 40pt-floored intrinsic).
-        // Expanded mode: fixed 220pt (min == max → no growth, just a
-        // big editor area regardless of content).
-        // .animation on inputText matches the trailing button's icon
-        // morph curve (0.15s ease) so wrap-induced height changes move
-        // the buttons in lockstep with the 📎↔︎✈️ swap; .animation on
-        // isExpanded uses a slightly slower 0.22s ease for the big
-        // mode-toggle jump.
-        .frame(
-            maxWidth: .infinity,
-            minHeight: fieldMinHeight,
-            maxHeight: fieldMaxHeight,
-            alignment: .leading
-        )
-        .animation(.easeInOut(duration: 0.15), value: appState.inputText)
-        .animation(.easeInOut(duration: 0.22), value: isExpanded)
-        .background(
-            RoundedRectangle(cornerRadius: 18)
-                .fill(Color(.secondarySystemBackground))
-        )
-        .overlay(alignment: .topLeading) {
-            expandToggleButton
-                .padding(.top, 6)
-                .padding(.leading, 6)
-        }
-        .overlay(alignment: .topTrailing) {
-            if !appState.inputText.isEmpty {
-                Button {
-                    backspaceInputText()
-                } label: {
-                    Image(systemName: "delete.left.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
-                        .padding(8)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Delete previous character")
-            }
-        }
-        .disabled(appState.targetTerminal == nil)
-    }
-
-    /// Delete one character to the left of the caret in the input text
-    /// (does not write anything to the PTY). Operates on Character
-    /// (grapheme cluster) units so emoji are removed as a unit.
-    private func backspaceInputText() {
-        let pos = max(0, min(cursorPosition, (appState.inputText as NSString).length))
-        guard pos > 0 else { return }
-        Haptics.soft()
-        let ns = appState.inputText as NSString
-        let before = ns.substring(to: pos)
-        let after = ns.substring(from: pos)
-        let trimmed = String(before.dropLast())
-        appState.inputText = trimmed + after
-        cursorPosition = (trimmed as NSString).length
-    }
-
     private var keyboardToggleButton: some View {
         Button {
             Haptics.tap()
@@ -349,25 +239,9 @@ struct InputBar: View {
         t.write(ArraySlice(bytes))
     }
 
-    /// Insert text at the current caret position (or append if cursor is
-    /// past end). Maintains a sensible word separator: if the preceding
-    /// character isn't a space, a leading space is added before the
-    /// inserted text.
-    private func insertAtCursor(_ inserted: String) {
-        let ns = appState.inputText as NSString
-        let pos = min(max(cursorPosition, 0), ns.length)
-        let before = ns.substring(to: pos)
-        let after = ns.substring(from: pos)
-        let separator = (before.isEmpty || before.hasSuffix(" ")) ? "" : " "
-        let toInsert = separator + inserted
-        appState.inputText = before + toInsert + after
-        cursorPosition = pos + (toInsert as NSString).length
-    }
-
     private func send() {
         Haptics.commit()
         appState.sendInputToActiveTerminal()
-        cursorPosition = 0
     }
 }
 
