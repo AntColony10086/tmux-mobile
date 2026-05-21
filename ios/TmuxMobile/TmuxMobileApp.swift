@@ -4,6 +4,11 @@ import SwiftUI
 struct TmuxMobileApp: App {
     @State private var appState = AppState.shared
 
+    init() {
+        // Wipe browser cache on cold launch (spec § 5 of file-browser).
+        CacheJanitor.purge()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
