@@ -102,44 +102,96 @@ Vertical-space win for `.direct`: collapsing two rows to one frees roughly
 underlying `TerminalView` whether it can accept first-responder based on
 the current mode.
 
-### 2. Scrollback: two-finger pan everywhere
+### 2. Scrollback: right-edge-summoned scroll wheel (one-handed)
 
-`ScrollbackWheelOverlay` is deleted entirely. The left-edge ruler,
-dead-zone bands, speed badges, and tmux copy-mode line-by-line plumbing
-all go away.
+The two-finger-pan approach was rejected during brainstorming because
+it forces two-handed (or awkward thumb+index) operation on iPhone. The
+old `ScrollbackWheelOverlay`'s hold-and-drag was also rejected — start
+zone too narrow, no inertia, no way to release the finger mid-scroll.
 
-Replacement: re-enable SwiftTerm's own `UIScrollView` mechanics with a
-single tweak — require **two touches** to drive `panGestureRecognizer`:
+**New approach: summon a one-handed scroll wheel from the right edge,
+hands-off allowed between drags.** Mirrors the left-edge session
+switcher (§ 8) — both summon → interact → dismiss are decoupled.
 
-```swift
-view.isScrollEnabled = true
-view.panGestureRecognizer.isEnabled = true
-view.panGestureRecognizer.minimumNumberOfTouches = 2
-view.panGestureRecognizer.maximumNumberOfTouches = 2
+The old `ScrollbackWheelOverlay` is **deleted**; the new component is
+`ScrollWheelOverlay`. SwiftTerm's underlying `UIScrollView` mechanics
+are still re-enabled (`isScrollEnabled = true`,
+`panGestureRecognizer.isEnabled = true`) — but the wheel **drives**
+`contentOffset` programmatically rather than the user touching SwiftTerm
+directly with two fingers.
+
+#### Phase model
+
+| Phase | Trigger | Behaviour |
+|---|---|---|
+| **Summon** | Right-edge one-finger leftward swipe > 40pt horizontal | A vertical wheel strip animates in from the right edge (0.22s spring), backdrop dims subtly (0.2 opacity) — terminal content stays fully visible behind it (wheel is 56pt wide, on the right edge only) |
+| **Browse** | One-finger vertical drag anywhere on the wheel strip | `contentOffset.y` of the underlying SwiftTerm view updates in lockstep with the finger; **20pt finger movement = 1 terminal row** by default (calibrated to feel like Apple Watch's Digital Crown) |
+| **Flick** | Quick vertical drag + release with high velocity | UIScrollView-style inertia: decelerates over 0.6–1.4s depending on release velocity. User can stop the inertia by tapping the wheel |
+| **Tap-to-jump** | Tap any point along the wheel strip | Smoothly scrolls to that proportional position in the scrollback (0.32s spring). Tap top = oldest, tap bottom = live tail |
+| **Dismiss** | Right-edge rightward swipe **or** tap on terminal area (outside the wheel) **or** 4s idle | Wheel slides back off the right edge (0.18s); `contentOffset` is committed to whatever line the user landed on |
+
+#### Wheel visual
+
+```
+                                          ┌──┐
+                                          │══│ ← knurled tick marks
+                                          │══│   (5 px tall, 2 px gap,
+   ┌──────────────────────────────┐       │██│   subtle gray)
+   │ $ tail -f /var/log/nginx.log │       │██│
+   │ 2026-05-21 09:12 OK          │       │██│ ← position thumb
+   │ 2026-05-21 09:13 OK          │       │██│   (16 px, accent color)
+   │ Starting next batch…         │       │══│
+   │ ▍                            │       │══│
+   │                              │       │══│
+   └──────────────────────────────┘       └──┘
+                                           ↑
+                                  56pt wide right-edge strip,
+                                  70% of screen height vertically,
+                                  ultraThinMaterial background.
 ```
 
-This gives us:
+- Tick density gives the visual cue of "a wheel I'm turning" — each
+  tick crossed corresponds to one row scrolled.
+- The position thumb shows where in the **total scrollback** you
+  currently are (top of strip = oldest history, bottom = live tail).
+- A tiny "↑ 10,234 lines" / "↓ live" label above/below the strip
+  hints scroll headroom in each direction.
+- Wheel is on the right edge **only** — never covers more than the
+  rightmost 56pt of the screen, so the terminal content the user is
+  actually trying to read stays visible. This is the explicit user
+  requirement "我滑动的同时，我一定要能看清我屏幕的内容是什么".
 
-- 60fps native scroll with rubber-band inertia at top/bottom
-- Position-agnostic gesture (any two fingers anywhere)
-- One-finger remains free for SwiftTerm's existing tap-to-position-cursor
-  / long-press-to-select
-- Identical UX in `.direct` and `.buffered` modes
-- Identical UX for direct SSH and tmux sessions
+#### Smoothness contract (anti-flying-pages)
 
-**tmux extension — older history:** SwiftTerm's own scrollback buffer is
-configured to **10,000 lines** (via the engine's `Terminal.options`
-during `TerminalView` setup — separate from `ConnectionConfig.historyTail`
-which controls the initial tmux seed fetch). When the user scrolls to
-the top of the local buffer in a tmux session, a small "↑ Load older
-history" pill appears at the top of the visible area. Tapping it calls
-`tmux capture-pane -p -S -<N>` for the next 1000 lines, the bytes are
-fed into the existing terminal buffer, and the user can keep scrolling.
-This is the only tmux-specific scrollback path; everything else is
-native.
+User's explicit constraint: "不要稍微滑动一点就滑动了好多页". Tuning:
 
-For direct SSH: there is no "older history" beyond what SwiftTerm has
-already buffered (the shell streams output once). The pill never appears.
+| Gesture | Behaviour |
+|---|---|
+| Slow drag (≤ 80 pt/sec finger velocity) | 1 line per 20pt finger movement. Selection-haptic per crossed line. |
+| Medium drag (80–200 pt/sec) | 1 line per 12pt finger movement. Selection-haptic per crossed line. |
+| Fast drag (> 200 pt/sec) | 1 line per 6pt finger movement. Selection-haptic throttled to ≤ 25 Hz so it doesn't merge into a buzz. |
+| Released with velocity | Apple-Watch-style inertia: log-decelerating, max ≈ 40 lines/sec, decays to zero over 0.6–1.4s. Tapping the wheel during inertia hard-stops. |
+
+The line-per-pt ratio is finger-velocity adaptive (not displacement-
+adaptive like the old ScrollbackWheelOverlay's "drag farther = faster"
+mental model, which surprised users by accelerating *after* they'd
+stopped moving). With velocity-adaptive: slow drag → controlled,
+finger speed equals scroll speed; fast drag → fast scroll, but
+predictable.
+
+#### tmux older-history pill
+
+Unchanged from the prior draft: SwiftTerm's internal scrollback buffer
+is **10,000 lines**. When the wheel scrolls to `contentOffset.y == 0`
+in a tmux session, a "↑ Load older history" pill appears at the top
+of the terminal. Tapping it calls
+`tmux capture-pane -p -S -<N> -E -<M>` for the next 1000 lines; the
+returned bytes are fed into SwiftTerm's existing `onBytes` stream so
+SwiftTerm prepends them to its buffer. The wheel position thumb
+recalibrates to reflect the new total length.
+
+For direct SSH sessions: the pill never appears (no older history
+exists beyond what SwiftTerm has already buffered).
 
 ### 3. Keyboard-open layout
 
@@ -200,23 +252,43 @@ stays as-is.
 
 ### 6. Haptics ("the more the better")
 
-Scrolling fires a layered haptic stack:
+Scroll wheel (§ 2) fires a layered haptic stack:
 
 | Event | Generator | Throttle |
 |---|---|---|
-| Two fingers land, scroll engages | `.soft` impact | once |
-| Each terminal-row crossed (≈16pt scroll) | `UISelectionFeedbackGenerator.selectionChanged()` | ≤ 30 Hz |
-| Crossing slow→medium velocity (>15 lines/s) | `.light` impact | once per crossing |
-| Crossing medium→fast velocity (>40 lines/s) | `.light` impact | once per crossing |
+| Wheel summons (right-edge swipe completes) | `.medium` impact | once |
+| Each terminal-row crossed during drag | `UISelectionFeedbackGenerator.selectionChanged()` | ≤ 25 Hz |
+| Crossing slow→medium velocity (>80 pt/s) | `.light` impact | once per crossing |
+| Crossing medium→fast velocity (>200 pt/s) | `.light` impact | once per crossing |
 | Hit top of local buffer | `.heavy` impact | once |
 | Hit bottom (returned to live tail) | `.medium` impact | once |
 | "Load older history" pill appears | `.soft` impact | once |
 | Older history finishes loading | `UINotificationFeedbackGenerator.success` | once |
-| Inertia decay | continued per-row ticks | natural decay |
+| Inertia decay (post-release flick) | continued per-row ticks | natural decay |
+| Wheel dismisses | `.soft` impact | once |
+
+Grid → session zoom (§ 8) also fires:
+
+| Event | Generator |
+|---|---|
+| Tap card to enter | `.light` impact |
+| Pinch-in commits to grid (passed threshold) | `.medium` impact |
+| Pinch-in cancels (released above threshold) | `.commit` (existing helper) |
+
+Voice push-to-talk (§ 9) fires:
+
+| Event | Generator |
+|---|---|
+| Speech engages (after 40pt rightward swipe) | `.medium` impact |
+| New transcript character recognized | `.soft` (existing transcript-growth tick, reused) |
+| Release into review state (auto-send OFF) | `.light` (transition cue) |
+| Send tapped from review state | `.commit` |
+| Auto-send fires on release (auto-send ON) | `.commit` |
+| Cancel from review state, or swipe-back-cancel | `.soft` (single tap, signals "cancelled") |
 
 Generator instances are cached on the host view (creating per-event is
 the common haptic-feels-laggy bug). All generators are `prepare()`d
-when two fingers first touch down.
+when the wheel starts to summon or a pinch begins.
 
 Mode-toggle haptics (long-press keyboard button):
 
@@ -234,7 +306,9 @@ with finger velocity). Premium feel, larger lift, deferred from v1.
 
 A common pattern: ping-pong between two sessions (e.g. read logs on
 `server-a`, run command on `server-b`, repeat). Cmd-Tab on desktop.
-Today this requires opening the ArcSwitcher each time.
+Today this requires opening the (now-deleted) ArcSwitcher each time
+or going through the home grid (§ 8) — both work but neither is
+sub-second.
 
 Add a **left-side button on `CapsuleTitleBar`**, mirroring the existing
 right-side popup-toggle. Glyph: `arrow.left.arrow.right` ("⇆") — chosen
@@ -281,120 +355,441 @@ as the right-side toggle.
 This piggybacks on `AppState`'s existing observability — no new model
 plumbing needed.
 
-### 8. Session switcher redesign — swipe-summoned, thumbnail-driven
+### 8. Home grid + zoom-to-session + pinch-to-overview
 
-The existing `ArcSwitcherOverlay` couples three things into one
-continuous gesture: summon, scrub, and commit all happen while the
-finger is held down. After dogfooding it's clear that's the smoothness
-ceiling. Fix: split the three phases into independent actions so the
-finger can leave the screen between them, and replace the abstract
-colored dots with live terminal thumbnails so users identify sessions
-by *what they look like* instead of by remembered order.
+The current home view is a vertical list of session rows, each with
+an "activation dot" toggle plus a body tap to enter. Entering animates
+the row off-screen while the active session expands inline (the
+"drawer" metaphor). Two problems:
 
-#### Phase model
+1. **Information-poor home.** You can't see what's *happening* in any
+   session from the list — just names. Was Claude Code's task done?
+   Did the log tail catch the error? No way to tell without entering
+   each one.
+2. **Two-step activation.** The "activate first, then enter" model is
+   a leaky implementation detail — the warm-pool concept shouldn't be
+   a UI mode users have to manage. Power users can manually
+   deactivate, but everyone else just wants to tap and use.
 
-| Phase | Trigger | Visual / haptic |
+Fix: **home becomes a live grid of session cards**, each showing a
+real-time thumbnail of the terminal. The activation toggle is
+removed — tap a card = activate-if-needed + enter, in one motion. The
+left-edge arc switcher (the previous draft of § 8) is **deleted**: the
+grid does its job better, with permanent visibility.
+
+This also lets us delete `ArcSwitcherOverlay.swift` and
+`ArcSwitcherModel.swift` and the existing `ArcSwitcherModelTests`. The
+left edge becomes free for system gestures (iOS swipe-back, control
+center on iPad, etc.) — fewer accidents.
+
+#### Grid layout
+
+```
+┌────────────────────────────────────────────────┐
+│              tmux-mobile          ⚙  (settings)│  ← list header (collapsed to single row)
+├────────────────────────────────────────────────┤
+│  ┌──────────────┐  ┌──────────────┐             │
+│  │ ● dev-server │  │ ● log-tail   │             │
+│  │ ─────────────│  │ ─────────────│             │
+│  │ $ claude     │  │ 2026-05-21   │             │
+│  │  Working on… │  │ 09:14 OK     │             │
+│  │              │  │ 09:15 OK     │             │
+│  │ ▍ (cursor)   │  │ ▍            │             │
+│  └──────────────┘  └──────────────┘             │
+│                                                  │
+│  ┌──────────────┐  ┌──────────────┐             │
+│  │ ● my-mac     │  │ ╋  New       │             │
+│  │ ─────────────│  │              │             │
+│  │ $ ls         │  │   tmux       │             │
+│  │ src/  tests/ │  │   shell      │             │
+│  │ Package.swift│  │   browser    │             │
+│  │ ▍            │  │              │             │
+│  └──────────────┘  └──────────────┘             │
+└──────────────────────────────────────────────────┘
+```
+
+Grid columns by size class — **density-first**, matching the user's
+explicit ask "尽可能显示更多的会话" and "每个会话的内容也要显示的稍
+微多一点":
+
+| Class | Columns | Card aspect | Thumbnail rows × cols | Thumbnail font | Gutter |
+|---|---|---|---|---|---|
+| `.compact` portrait (iPhone) | 3 | 2:3 | ~24 × 14 | 4pt Menlo | 6pt |
+| `.compact` landscape (iPhone landscape) | 5 | 1:1 | ~16 × 16 | 4pt Menlo | 5pt |
+| `.regular` portrait (iPad portrait) | 4 | 2:3 | ~28 × 18 | 4pt Menlo | 10pt |
+| `.regular` landscape (iPad landscape, full-width) | 5 | 2:3 | ~28 × 20 | 4.5pt Menlo | 10pt |
+
+The Menlo glyphs at 4pt on 3x retina (≈ 12px tall) are below the
+"comfortable reading" threshold, but the thumbnails are **pattern-
+recognition surfaces**, not reading surfaces — same role as a code
+minimap. The user sees the shape of prompts, the column of timestamps,
+the burst of red error text, *without* reading individual chars. A
+glanceable "is anything happening here?" is the goal.
+
+The "╋ New" tile is always the last card; tapping it opens the
+existing three-way "新建" confirmation dialog (tmux / direct shell /
+file browser per the file-browser spec).
+
+#### Card content
+
+Each card is its own micro-`TerminalView` mirror — the same approach
+as the old § 8 plan, just used here in a permanent grid instead of a
+transient overlay. Top 24pt is name + type badge (`[tmux]` /
+`[shell]` / `[browser]`); rest is a `TerminalThumbnailView`.
+
+**Thumbnail source** (depends on warm state) — every card refreshes
+in real time so the grid is **never a static snapshot**, per user's
+explicit ask "我希望它是动态更新的，不要说是一个静止界面":
+
+| Card state | Source | Refresh |
 |---|---|---|
-| **Summon** | Right-edge one-finger leftward swipe > 40pt horizontal | Backdrop dim fades in (`.ultraThinMaterial` over `Color.black.opacity(0.45)`), cards stagger-in from off-screen-right with 35ms delay between cards (0.28s spring), `.medium` impact |
-| **Browse** | One-finger vertical pan anywhere on screen (no edge constraint) | Arc rotates continuously; focused-card scale 1.4× and full opacity; off-focus cards 0.85× and 0.55 opacity. `UISelectionFeedbackGenerator.selectionChanged()` per integer focus crossing |
-| **Commit** | Tap any card (focused or not — taps on off-focus cards jump-then-commit in one action) | Selected card scales up to 1.55× then fades; underlying drawer body crossfades to the new active session in 0.18s; `.commit` haptic |
-| **Cancel** | Right-edge rightward swipe **or** tap on empty backdrop **or** Esc on hardware keyboard | Cards stagger out to the right, backdrop fades; no haptic on cancel |
+| Warm tmux | SwiftTerm buffer of the warm session | `onBytes` callback, coalesced 60ms (real-time as the agent types) |
+| Warm direct shell | SwiftTerm buffer | same |
+| **Cold tmux** | `tmux capture-pane -p -t <session>` polled every **2.5s** while grid is foreground | 2.5s timer, paused when app backgrounded or active session foregrounded |
+| Cold direct shell | "Tap to start" placeholder (no remote state to mirror) | n/a |
+| Cold tmux, last known | Persisted last polled snapshot (so re-launch shows something) | overwritten on next poll |
 
-The summon trigger gets a 40pt horizontal-motion threshold to
-distinguish from accidental edge brushes (the current implementation
-fires on any edge touch, which is part of the felt jankiness).
+The cold-tmux poll uses the same SSH channel that already lists
+sessions; one `capture-pane` per session per 2.5s is well under the
+SSH-channel capacity. For a typical 5-session setup that's ~2 SSH
+commands per second total — invisible cost. The status dot updates
+on every poll/onBytes tick, so the user can scan the grid and
+immediately see what changed.
 
-#### Card content and dynamic thumbnails
+A subtle **status indicator** on each card (top-left corner dot)
+encodes activity heuristically:
 
-Each card shows:
+| Color | Means |
+|---|---|
+| 🟢 Green | Idle (cursor at a shell prompt, no output for > 5s) |
+| 🟡 Yellow | Working (output within last 5s) |
+| 🔴 Red | Last visible line matches `^Error\|fatal\|panic\b` (case-insensitive) |
+| ⚪ Gray | Cold / unknown |
+
+Heuristic, not exhaustive — useful at a glance. v2 can add per-card
+"agent prompt detection" for Claude Code etc.
+
+#### Tap targets on each card
+
+| Tap target | Action |
+|---|---|
+| Card body | `appState.tapCard(key)` → auto-activate + LRU evict + enter + zoom-in animation |
+| Top-right `⋯` button | Context menu: **Rename** / **Deactivate** (manual eviction) / **Delete** |
+| Long-press on card body (≥ 0.5s) | Enter drag-to-reorder mode (see below) |
+
+The `⋯` button is 28×28pt, top-right of the card with 6pt inset.
+This replaces the previous "long-press anywhere to context menu"
+because long-press is now claimed by drag-reorder.
+
+#### Drag-to-reorder
+
+Per user request "通过长按来拖动这个不同窗口的位置":
+
+- Long-press a card → card scales to 1.04× and lifts a soft shadow,
+  `.medium` impact ("picked up")
+- While still held, drag → other cards smoothly reshuffle to make
+  space at the projected drop position (0.25s spring per reshuffle)
+- Release → card snaps into the drop slot, `.commit` impact
+- Order persists to `ConnectionConfig.cardOrder: [String]` (encoded
+  WarmKey IDs like `"tmux:5"`, `"direct:UUID-…"`, `"browser:UUID-…"`)
+- New cards created later append to the end of `cardOrder`
+
+Implementation: SwiftUI `.draggable` + `.dropDestination` (iOS 16+,
+already required by other features in this app). Custom transferable
+type wraps the `WarmKey` for in-app drag only. No cross-app drag
+support in v1.
+
+#### Returning to the grid
+
+Four ways to leave an active session and return to the grid — **three
+are one-handed**, matching the app's general one-handed design
+principle:
+
+| Trigger | Hands | Animation | Notes |
+|---|---|---|---|
+| **Tap the capsule title name** | 1 | Zoom-out to source card | Preserves existing `onTapName` → `collapseToList()`. User explicitly asked to keep this |
+| **Swipe down from the top** (start within top 80pt, drag > 80pt) | 1 | Interactive: terminal shrinks proportionally, snaps to grid past threshold | iOS sheet-dismiss gesture, no conflict with terminal selection (selections never start in the top 80pt where the capsule lives). **Primary one-handed dismiss** |
+| **Pinch in on the active view** (two fingers) | 2 | Interactive scale-down following the pinch, snaps below 70% scale | iOS-app-switcher feel; kept for two-handed users who prefer it |
+| **Hardware Esc** (external keyboard) | 0 | Same as tap-name | Quick return without lifting hands |
+
+All four converge on the same matched-geometry zoom-out animation, so
+the visual is consistent regardless of how the user got back.
+
+**Swipe-down details** (the new primary gesture):
+
+- Touch start: anywhere within the top 80pt of the screen
+- Track `dy` from start point; while `dy > 0`:
+  - Terminal view scales toward source-card geometry, interpolated by
+    `min(1.0, dy / 240pt)` — i.e. finger 240pt down = fully zoomed out
+  - Grid fades up behind it from 0 → 0.7 opacity proportionally
+  - Status of haptic ticks every 60pt of `dy`
+- Release with `dy ≥ 80pt` **or** release-velocity > 600 pt/s downward:
+  commits to grid (full zoom-out animation completes in remaining
+  0.18s spring); `.medium` impact
+- Release with `dy < 80pt`: springs back to fullscreen (0.20s); no
+  haptic
+- Horizontal motion: ignored (don't let mild diagonal flicks cancel)
+
+The 80pt top zone is large enough to be thumb-reachable on iPhone
+landscape and from anywhere on iPhone portrait. On iPad we use 100pt
+(more reach).
+
+#### Removing the activation step
+
+`SessionRowView` currently has a left-side activation-dot button
+(`onToggleActivation` callback). It's removed. Tap-card semantics
+become:
+
+```swift
+func tapCard(_ key: WarmKey) {
+    if warmTerminals[key] == nil {
+        // Auto-activate. Evict LRU if at cap.
+        if warmTerminals.count >= config.maxWarmSessions {
+            evictLeastRecentlyUsed()
+        }
+        activate(key)
+    }
+    enter(key)
+}
+```
+
+LRU tracking: a `lastEnteredAt: [WarmKey: Date]` map updated in
+`enter(_:)`. Eviction picks the warm key with the oldest timestamp
+that isn't the current `activeKey` and isn't `previousActiveKey`
+(don't evict the ⇆ ping-pong target). If no candidate is evictable
+(unlikely — would require maxWarmSessions to be 1 or 2), fall back to
+oldest absolute.
+
+**Long-press a card** keeps the existing context menu: Rename /
+Deactivate (manual eviction, for power users) / Delete. The
+`Deactivate` item is the explicit "free a warm slot" — same as
+today, just no longer surfaced as a tap-target on the row itself.
+
+`activate(_:)` and `deactivate(_:)` stay on `AppState` (used
+internally and via long-press). What goes away:
+
+- `onToggleActivation` callback in `SessionRowView`
+- The activation-dot subview
+- "Tap row to enter requires prior activation" semantics in
+  `DrawerListView.toggleActivation` / `enter`
+- The empty-state hint "tap dot to activate" (replaced with a more
+  direct empty-grid message)
+
+Other functionality is preserved:
+
+- `previousActiveKey` and § 7 ⇆ button: unchanged
+- ArcSwitcher overlay: **deleted**
+- Warm pool, persistence, popup terminal, transfers: untouched
+
+#### Zoom transition (grid → fullscreen → grid)
+
+The drawer-slide animation is replaced by a **matched-geometry
+zoom**: the tapped card morphs continuously into the fullscreen
+terminal view, and pinch-in reverses it. SwiftUI's
+`matchedGeometryEffect` does the interpolation for free.
+
+```swift
+// On each card in the grid:
+.matchedGeometryEffect(id: entry.id, in: drawerNS,
+                        isSource: appState.activeKey == nil)
+
+// On the active terminal host view:
+.matchedGeometryEffect(id: appState.activeKey!, in: drawerNS,
+                        isSource: appState.activeKey != nil)
+```
+
+The same `drawerNS` namespace already exists in `DrawerListView`. The
+old `rowOffset(at:)` / `rowOpacity(at:)` math used for the
+slide-rows-off effect is deleted.
+
+**Spring**: `response: 0.30, dampingFraction: 0.78` — gives ~6%
+overshoot that settles by ~0.26s. Lively but not slow. The user's
+explicit constraint: "保持一定的弹性 ... 不要影响我的效率，不要太卡
+顿，太长时间".
+
+**Cross-session switch** (already active, swap to another via ⇆ or
+later via tap-in-grid): no zoom — just a 0.18s crossfade in the
+terminal host slot. The capsule title bar still uses its existing
+matchedGeometry from `DrawerListView` for the name transition.
+
+#### Pinch-to-overview gesture (two-handed alternative)
+
+Kept as an alternative for users who hold the device with both hands
+or are on iPad. Same matched-geometry destination as swipe-down, so
+muscle memory transfers either way.
+
+| User action | Effect |
+|---|---|
+| Pinch starts (scale > 0.9) | Active view edges soften slightly |
+| Pinch progresses (scale 0.9 → 0.7) | Interactive shrink toward source card; grid fades from 0 → 0.6 opacity behind |
+| Released **above** scale 0.7 | Spring back to fullscreen (0.20s, no haptic) |
+| Released **below** scale 0.7 | Snap to grid (0.24s); `.medium` impact |
+| Release-velocity > threshold (fast pinch) | Always commits to grid regardless of final scale |
+
+The pinch recognizer is added to `TerminalHostView`'s wrapper, not
+to SwiftTerm itself (whose own pinch is reserved for v2 font-size
+scaling). For v1 there's no conflict.
+
+#### Out-of-scope (v2)
+
+- Swipe-up-on-card to deactivate (faster than the `⋯` menu).
+- "Pin to top" for favorite sessions.
+- Per-session-type filter chips above the grid.
+- Cross-app card drag (e.g. drag a session card into another app —
+  iOS 16 `.draggable` could support this in theory, but it's not a v1
+  use case).
+
+### 9. Left-edge push-to-talk voice input
+
+With the arc switcher removed (§ 8 supersedes it), the left edge is
+unused. Repurpose it as **push-to-talk voice input** — drag from the
+left edge rightward and hold; while held, the microphone is live and
+speech transcribes in real time. Release sends the transcript to the
+active session. This is the "Function-key Siri" pattern from macOS,
+adapted to touch.
+
+This is **additive** to the existing bottom-mic button in `InputBar`
+(which stays for v1 — discoverable, accessible, established). The
+left-edge gesture is the **fast path** for users who learned it.
+
+#### Trigger and lifecycle — direction commits
+
+The gesture is one continuous swipe: **start on left edge → enter speaking
+zone → finish by lifting in one of three directional zones**. The
+release direction picks the commit action, eliminating any settings
+toggle — the gesture *is* the choice.
+
+Active only when a session is open (`appState.activeKey != nil`); the
+home grid doesn't react to it.
 
 ```
-┌──────────────────────┐
-│ ● tmux-1     [tmux]  │  ← name + type badge (top 24pt)
-│ ────────────────────│
-│ $ tail -f /var/log…  │
-│ 2026-05-21 09:12 OK  │  ← live thumbnail body, ~15 cols × 10 rows
-│ 2026-05-21 09:13 OK  │     at 4-6pt monospace, 0.85 opacity, 0.65
-│ Starting next batch… │     contrast against card background
-│ ▍                    │
-└──────────────────────┘
+            ┌──────────────────────────────┐
+            │   ↑ 发送 zone (top 30%)       │ ← release here = SEND
+            │   ───────────────────────    │
+            │                              │
+   start ──→│   [transcript + waveform]    │ ← speaking zone (middle 40%)
+   here     │                              │   (release here = REVIEW)
+            │   ───────────────────────    │
+            │   ↓ 编辑 zone (bottom 30%)    │ ← release here = REVIEW
+            └──────────────────────────────┘
+       ↰ cancel zone (left 80pt)             release here = CANCEL
 ```
 
-The thumbnail is rendered from the same `SwiftTerm.Terminal` model the
-live drawer view is using — no separate snapshot pipeline. A small
-`TerminalThumbnailView` (`UIViewRepresentable` over a minimal
-`UIView` that reads `terminal.buffer.lines` and draws them with
-`Menlo-Regular` at 5pt) is instantiated per warm session.
+| Phase | Trigger | Behaviour |
+|---|---|---|
+| **Arm** | Touch lands within 20pt of the left edge | Nothing yet; track horizontal motion |
+| **Engage** | Cumulative rightward motion > 40pt with finger still down | `SpeechRecognizer.start(locale:)` begins. Full-screen voice overlay fades in over 0.18s. `.medium` impact |
+| **Speaking** | Finger held anywhere on screen | Overlay shows live transcript large + waveform. Soft tick haptic on every transcript-character added. **Nothing routed yet** |
+| **Zone transition** | Finger crosses into ↑ or ↓ zone (the 30% bands) | That zone label fades up to full opacity + outlines; `.light` impact on entry. Re-cross thresholds re-tick |
+| **Commit — send** | Release with finger in ↑ zone | `SpeechRecognizer.stop()`; transcript routed per active input mode (§ 1); `.commit` impact; overlay fades 0.16s |
+| **Commit — review** | Release with finger in ↓ zone, **or** in the middle band (default) | `SpeechRecognizer.stop()`; overlay morphs to review state (see below); user can edit then send. `.light` impact at the morph |
+| **Cancel** | Release with finger in left 80pt cancel zone (i.e. swiped back) | `SpeechRecognizer.cancel()`; nothing sent; overlay fades; `.soft` impact |
 
-Refresh cadence: **driven by the terminal's `onBytes` callback**, not a
-timer. When new output arrives, the thumbnail invalidates and redraws.
-This is cheaper than 500ms polling (free in idle sessions) and feels
-strictly more responsive (you see characters appear as the agent
-types). Coalesced via `DispatchQueue.main.asyncAfter` at 60ms to avoid
-redrawing on every byte.
+Why default-on-middle = review (not send): safer fallback. If the user
+hesitates and lifts without a clear vertical movement, we preserve
+their words for editing rather than sending a possibly-misheard line.
+For a "fire and forget" feel, users learn the upward flick.
 
-For cold sessions (in `sessions` but not in `warmTerminals`) the card
-shows a "tap to activate" placeholder — still useful for muscle-memory
-selection.
+Discoverability: the zone labels (↑ 发送 / ↓ 编辑 / ← 取消) are visible
+from the moment the overlay opens, faded to 0.35 opacity. As the
+finger enters a zone, that label highlights to full opacity + adds a
+subtle glow. No prior reading required — the labels self-explain.
 
-#### Adaptive sizing (iPhone vs iPad)
+#### Review state UI (default path)
 
-Driven by `@Environment(\.horizontalSizeClass)`:
+After release with `voiceAutoSend == false`:
 
-| Class | Card size | Arc radius | Visible window | Angle step |
-|---|---|---|---|---|
-| `.compact` (iPhone, iPhone landscape, iPad split-view narrow) | 80 × 110pt | 130pt | focused + ±1 (3 cards) | 24° |
-| `.regular` (iPhone Pro Max landscape, iPad full-width) | 130 × 175pt | 220pt | focused + ±2 (5 cards) | 22° |
+```
+┌────────────────────────────────────────┐
+│                                         │
+│  ┌──────────────────────────────────┐   │
+│  │ build the project and then run    │   │
+│  │ the tests, after that commit      │   │
+│  │ and push▍                          │   │
+│  └──────────────────────────────────┘   │
+│                                         │
+│       [ Cancel ]      [  Send  ]        │
+│                                         │
+│   (keyboard auto-presents below)        │
+└────────────────────────────────────────┘
+```
 
-Geometry check — iPhone portrait (393×852pt): radius 130 + card half-
-width 40 = 170pt inset from right; cards span vertically across ~2 ×
-130 × sin(24°) ≈ 106pt + card height ≈ 216pt total — comfortable. iPad
-portrait (810×1080pt): radius 220 + card width 130 = 350pt inset; cards
-in landscape iPhone (852×393pt): smaller radius keeps the focused card
-near vertical center with the off-focus cards still on-screen.
+- Top: editable `TextEditor` pre-filled with the transcript, caret at
+  the end so the user can keep adding via voice or keyboard
+- Keyboard auto-presents on overlay entry (focus the field
+  immediately)
+- Bottom: **Cancel** (discard, overlay dismisses) and **Send** (commit
+  per mode)
+- The "🎤 hold to add more voice" affordance: tapping and holding
+  anywhere outside the text field re-engages speech recognition,
+  *appending* to the existing transcript. Release returns to review.
+  This lets users iteratively dictate-edit-dictate.
 
-#### Reusing `ArcSwitcherModel`
+#### Mode-aware routing on Send
 
-The pure-Swift model in `ArcSwitcherModel.swift` already has the math
-for angular layout, scale/opacity falloff, and float-index focusing.
-Keep it. Changes:
+When Send commits (either via review-overlay button or directly on
+auto-send release):
 
-- Add `visibleHalfWindow` as a parameter instead of a static constant
-  (1 on compact, 2 on regular).
-- Add `angleStepDegrees` as a parameter (24° / 22°).
-- Add `radius`, `maxScale`, `minScale`, `edgeOpacity` as parameters.
-- The summon-and-release model means `baseIndex` is set at summon time
-  and `focusedIndex` is driven by the *cumulative* drag since summon —
-  not by the original continuous-drag delta. Add a `setFocus(float:)`
-  for direct manipulation by tap-on-off-focus-card.
+| Active mode | Behavior |
+|---|---|
+| `.buffered` (tmux default) | Replace InputBar text-field content with the transcript and press the existing send action; overlay dismisses. (Equivalent to typing the whole thing and tapping send.) |
+| `.direct` (direct SSH default) | Type each character of the transcript directly into the PTY at typing-rate-paced intervals (≈ 60 chars/sec). No automatic trailing newline — user can use the special-keys Tab/Enter buttons or speak "newline" themselves. Overlay dismisses immediately; characters arrive in the shell over the next ≈ 1-2s |
 
-Model methods stay pure; testability preserved.
+#### Speaking-state overlay UI
 
-#### Interaction details
+```
+┌────────────────────────────────────────┐
+│                                         │
+│      ░░░░░░░░░ ░ ░░░ ░░░░░░░            │  ← waveform (audio level)
+│                                         │
+│      ▍                                  │
+│      "build the project and then run    │  ← live transcript, big
+│       the tests, after that commit       │     (24pt SF Pro Display)
+│       and push"                          │
+│                                         │
+│       ↰  滑回取消         松手编辑  ⤴     │  ← bottom hints
+└────────────────────────────────────────┘
+```
 
-- **Tap on focused card** is treated as commit-to-current (no-op switch
-  + dismiss). Avoids "I tapped to dismiss but my session changed".
-- **Tap on off-focus card** animates the focus to that card over 0.18s
-  spring **and then** commits. Single user action, no second tap.
-- **During browse**, a long vertical drag past visible-window edges
-  smooth-scrolls more sessions into view (arc keeps rotating
-  beyond ±2). No hard clamp until literally hitting the last session.
-- **Holding still while focused** for 600ms triggers a subtle
-  "ready-to-commit" pulse on the focused card (scale 1.4 → 1.45 → 1.4)
-  — discoverability for "you can release and tap now".
+The hint copy reflects the chosen `voiceAutoSend` setting — "松手编辑"
+when off (default), "松手发送" when on. Lookup in `ConnectionConfig`
+on overlay open.
 
-The existing left-side ⇆ swap button (§ 7) stays untouched and
-complements this: ⇆ is the **fast path** (single tap → ping-pong to
-previous), this switcher is the **browse path** (visual identify →
-pick any).
+- Backdrop: `.ultraThinMaterial` over `Color.black.opacity(0.55)`
+- Waveform: a 10-bar amplitude bar driven by `AVAudioRecorder` /
+  the speech recognizer's audio-level callback, updated at 30Hz
+- Transcript: animated as chars stream in; auto-shrinks font size if
+  > 4 lines
+- Hints fade in after 0.6s (don't distract first-timers immediately;
+  show as scaffolding after a beat)
 
-#### Out-of-scope edges
+The overlay sits **above** the input bar and special-keys row (full
+screen) so it can't be obscured by the keyboard. If the keyboard is
+up when voice engages, it stays put — the overlay is opaque enough
+that the keyboard is irrelevant.
 
-- Card reordering by drag (e.g. dragging tmux-3 above tmux-1) — useful
-  but not v1; current `activationOrder` shows insertion order.
-- "Close session" gesture in the switcher (swipe-up-on-card). v2.
-- Snapshot-on-cold-close persistence (so cold sessions show what they
-  *used to* look like). v2.
+#### Permissions
+
+`SpeechRecognizer` already handles `SFSpeechRecognizer.requestAuthorization`
+and microphone permission via `AVAudioSession`. First engagement
+shows the system permission prompt; if denied, we show a one-time
+toast directing the user to Settings.
+
+#### Concurrency with bottom mic
+
+Both entry points use the same shared `SpeechRecognizer` instance.
+Engaging one while the other is recording is impossible (the gesture
+recognizers are mutually exclusive: the bottom mic button consumes
+its long-press, while the left-edge gesture only fires on edge-
+anchored drags).
+
+#### Out-of-scope (v2)
+
+- Continuous dictation across multiple holds (pause/resume).
+- In-overlay language switcher (use the bottom-mic locale for now).
+- Voice commands ("send", "newline", "control-c") interpreted as
+  actions instead of literal text.
+- Pinned wake-word activation.
 
 | File | Change |
 |---|---|
@@ -402,16 +797,27 @@ pick any).
 | `Views/TerminalHostView.swift` (setup) | Configure SwiftTerm's internal scrollback buffer to 10,000 lines during `TerminalView` init. |
 | `Views/TerminalHostView.swift` | Drop `NoFocusTerminalView`. New `directInputActive` binding drives `canBecomeFirstResponder`, `isScrollEnabled`, `pan` recognizer touch-count, two-finger pan recognizer wiring. |
 | `Views/InputBar.swift` | Long-press on keyboard toggle button → `appState.toggleInputMode(...)`. When mode is `.direct`: hide text field + trailing-send entirely; move `specialKeysRow` into the middle slot of a single-row layout. Mic stays but routes dictated bytes directly to PTY. Buffered mode unchanged. |
-| `Views/DrawerListView.swift` | Auto-collapse `CapsuleTitleBar` when `keyboard.height > 0`. Drop `ScrollbackWheelOverlay` reference. |
+| `Views/DrawerListView.swift` | Auto-collapse `CapsuleTitleBar` when `keyboard.height > 0`. Drop `ScrollbackWheelOverlay` reference. Switch home view from list to grid; remove activation-toggle UI (see § 9). Replace drawer-slide animation with matched-geometry zoom transition. |
 | `Views/ScrollbackWheelOverlay.swift` | **Delete.** |
-| `Views/TerminalScrollHaptics.swift` | **New.** UIScrollViewDelegate proxy that converts `contentOffset` changes into row-tick + velocity-tier haptics. Attaches to the underlying `TerminalView`. |
+| `Views/ScrollWheelOverlay.swift` | **New.** Right-edge-summoned scroll wheel per § 2. Drives `contentOffset` of the active terminal's UIScrollView with velocity-adaptive line-per-pt mapping + spring inertia. Wheel renders as a 56pt-wide vertical knurled strip with position thumb; never covers more than the rightmost edge. |
 | `Views/TmuxOlderHistoryPill.swift` | **New.** Top-of-terminal overlay that appears when `contentOffset.y ≤ 0` in a tmux session; tap loads ~1000 more lines via `capture-pane`. |
 | `Networking/TerminalSession.swift` | `fetchOlderHistory(lines:)` — calls `tmux capture-pane -p -S -<start> -E -<end>` and emits the bytes into the existing `onBytes` stream so SwiftTerm renders them at the top of its buffer. |
 | `Views/SettingsView.swift` | New section "Snippets & Macros" with the four entry templates (Snippet / Tmux Prefix / Ctrl combo / Raw bytes). |
 | `Views/CapsuleTitleBar.swift` | Add a leading-side `⇆` button bound to `swapToPrevious()`. Visible only when `previousActiveKey` is set + warm. Same `.commit` haptic + same 32×32 hit target as the trailing popup button. |
-| `Views/ArcSwitcherOverlay.swift` | Major rewrite per § 8: phase model (summon / browse / commit / cancel), one-finger horizontal-swipe summon, hands-off browse, tap-to-commit. Backdrop dim with stagger animation. |
-| `Views/ArcSwitcherModel.swift` | Parameterize `visibleHalfWindow`, `angleStepDegrees`, `radius`, `maxScale`, `minScale`, `edgeOpacity` (move from static constants to instance fields driven by size class). Add `setFocus(float:)` for direct off-focus-card-tap manipulation. Existing pure-Swift tests adjusted; math unchanged. |
-| `Views/TerminalThumbnailView.swift` | **New.** UIViewRepresentable that reads `SwiftTerm.Terminal.buffer` and renders the last N lines at 5pt Menlo into a fixed-size box. Listens on the session's `onBytes` for invalidation, coalesced at 60ms. |
+| `Views/ArcSwitcherOverlay.swift` | **Delete.** |
+| `Views/ArcSwitcherModel.swift` | **Delete.** |
+| `Tests/ArcSwitcherModelTests.swift` | **Delete.** |
+| `Views/SessionGridView.swift` | **New.** The home grid per § 8. Driven by `appState.sessions + directShells + browserSessions`. Renders `SessionCard` per entry plus a trailing "╋ New" tile. `LazyVGrid` with adaptive columns from `horizontalSizeClass` + orientation. |
+| `Views/SessionCard.swift` | **New.** One card: name + type badge + status dot + top-right `⋯` button + `TerminalThumbnailView`. matchedGeometryEffect with `id: entry.id, in: drawerNS`. Tap card body → `appState.tapCard(key)` (auto-activate + enter with LRU eviction, triggers zoom-in transition). Tap `⋯` → context menu (rename/deactivate/delete). Long-press → enter drag-to-reorder mode via `.draggable` (iOS 16+). |
+| `Views/SessionGridView.swift` (addition) | `.dropDestination` on each grid slot. On drop, reorder the underlying list and persist to `ConnectionConfig.cardOrder`. |
+| `Views/TerminalHostView.swift` (addition) | Top-edge `UIScreenEdgePanGestureRecognizer` for one-handed swipe-down-to-dismiss; `UIPinchGestureRecognizer` for two-handed pinch alternative. Both drive the same matchedGeometry zoom-out toward the source card. |
+| `Views/TerminalThumbnailView.swift` | **New.** UIViewRepresentable that reads either `SwiftTerm.Terminal.buffer` (warm) or polled `capture-pane` output (cold tmux). Listens on `onBytes` for warm invalidation (coalesced 60ms). Tracks 5pt Menlo, 0.85 opacity. |
+| `Views/SessionRowView.swift` | **Delete** (replaced by `SessionCard`). |
+| `Networking/TmuxPreviewPoller.swift` | **New.** Manages 4s `capture-pane -p -t <id>` polling for all visible cold tmux cards. Pauses when app backgrounded or `appState.activeKey != nil`. |
+| `Models/AppState.swift` (additional) | Add `lastEnteredAt: [WarmKey: Date]`, `tapCard(_:)` (auto-activate + LRU + enter), `evictLeastRecentlyUsed()` (skipping `activeKey` and `previousActiveKey`). Add tmux preview-snapshot cache `lastPreview: [Int: Data]` updated by `TmuxPreviewPoller`. |
+| `Views/VoicePushToTalkOverlay.swift` | **New.** Full-screen overlay for § 9. Handles the left-edge-swipe gesture (anchored to a `UIScreenEdgePanGestureRecognizer` for reliable detection), shared `SpeechRecognizer` lifecycle, speaking-state UI (waveform + transcript), review-state UI (editable TextEditor + Send/Cancel), and routing on Send. |
+| `Models/ConnectionConfig.swift` | Add `cardOrder: [String]` (encoded WarmKey IDs for user-defined grid order, default `[]`). Additive — custom decoder handles missing-key fallback. **No** `voiceAutoSend` (direction-of-release picks the action instead, per § 9). |
+| `Voice/SpeechRecognizer.swift` | Expose audio-level callback (already wraps `SFSpeechRecognizer` / `AVAudioEngine` — add tap on the audio engine's `mainMixerNode` to feed amplitudes). Extract the existing transcript-growth haptic tick to a shared utility so both bottom-mic and left-edge-overlay can reuse it. |
 
 ## Out of Scope (v1)
 
@@ -428,9 +834,9 @@ pick any).
   semantics; `CustomKey` encoder for snippet/Tmux-prefix/Ctrl-combo/raw
   templates; `previousActiveKey` ping-pong invariant across two
   `enter()` calls, and that it's cleared on `deactivate` of the
-  target; `ArcSwitcherModel` math with parameterized radius / visible
-  window / angle step matches expected positions and scales (extend
-  existing `ArcSwitcherModelTests`).
+  target; `AppState.tapCard` correctly auto-activates a cold session,
+  LRU-evicts when at cap (skipping `activeKey` and `previousActiveKey`),
+  and enters the target.
 - **Integration:** TerminalSession `fetchOlderHistory` round-trip with a
   recorded tmux server (existing `SSHTmuxClient` test harness).
 - **Manual / device:** mode toggle persistence across session switches;
