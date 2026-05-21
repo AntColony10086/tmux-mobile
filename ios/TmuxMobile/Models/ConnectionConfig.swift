@@ -67,6 +67,7 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
     static let defaultInputBarKeys: [CustomKey] = [
         CustomKey(label: "Esc", bytes: [0x1B]),
         CustomKey(label: "Tab", bytes: [0x09]),
+        CustomKey(label: "Enter", bytes: [0x0D]),
         CustomKey(label: "⌫", bytes: [0x7F]),
         CustomKey(label: "Ctrl", bytes: [], isCtrlModifier: true),
         CustomKey(label: "←", bytes: [0x1B, 0x5B, 0x44]),

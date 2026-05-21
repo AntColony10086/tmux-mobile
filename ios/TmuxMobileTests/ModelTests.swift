@@ -96,4 +96,11 @@ final class ModelTests: XCTestCase {
     func testTerminalModeTmuxAndDirectAreNeverEqual() {
         XCTAssertNotEqual(TerminalMode.tmuxAttach(sessionId: 0), TerminalMode.directShell(initialCwd: nil))
     }
+
+    func testDefaultInputBarKeysIncludesEnter() {
+        let defaults = ConnectionConfig.defaultInputBarKeys
+        let enterKey = defaults.first(where: { $0.label == "Enter" })
+        XCTAssertNotNil(enterKey, "Enter should be in default special keys")
+        XCTAssertEqual(enterKey?.bytes, [0x0D], "Enter byte should be 0x0D (CR)")
+    }
 }
