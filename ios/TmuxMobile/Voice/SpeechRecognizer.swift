@@ -21,6 +21,9 @@ final class SpeechRecognizer {
     private(set) var isRecording: Bool = false
     /// Human-readable error message, if any.
     var errorMessage: String?
+    /// Peak audio amplitude (0…1) of the latest captured buffer. Used by
+    /// VoicePushToTalkOverlay (§ 9) to draw the waveform.
+    private(set) var audioLevel: Float = 0
 
     private var recognizer: SFSpeechRecognizer?
     private let audioEngine = AVAudioEngine()
@@ -84,6 +87,11 @@ final class SpeechRecognizer {
         inputNode.removeTap(onBus: 0)
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
             self?.request?.append(buffer)
+            // Update audioLevel for the voice overlay's waveform (§ 9).
+            let level = Self.peakLevel(of: buffer)
+            Task { @MainActor [weak self] in
+                self?.audioLevel = level
+            }
         }
 
         audioEngine.prepare()
@@ -116,6 +124,7 @@ final class SpeechRecognizer {
         guard isRecording else { return }
         request?.endAudio()
         cleanup()
+        audioLevel = 0
     }
 
     /// Cancel without keeping the transcript.
@@ -124,6 +133,7 @@ final class SpeechRecognizer {
         guard isRecording else { return }
         request?.endAudio()
         cleanup()
+        audioLevel = 0
     }
 
     private func cleanup() {
@@ -136,6 +146,16 @@ final class SpeechRecognizer {
         request = nil
         isRecording = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private static func peakLevel(of buffer: AVAudioPCMBuffer) -> Float {
+        guard let channelData = buffer.floatChannelData?[0] else { return 0 }
+        let frames = Int(buffer.frameLength)
+        var peak: Float = 0
+        for i in 0..<frames {
+            peak = max(peak, abs(channelData[i]))
+        }
+        return min(1, peak)
     }
 
     private func configureAudioSession() throws {
