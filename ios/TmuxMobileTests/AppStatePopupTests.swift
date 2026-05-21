@@ -12,7 +12,6 @@ final class AppStatePopupTests: XCTestCase {
             s.activeKey = nil
             s.popupTerminal = nil
             s.popupActiveForTmuxId = nil
-            s.arcPreviewKey = nil
         }
     }
 

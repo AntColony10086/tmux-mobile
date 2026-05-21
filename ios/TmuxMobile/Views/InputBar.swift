@@ -68,7 +68,6 @@ struct InputBar: View {
         .background(
             Color(.systemBackground).ignoresSafeArea(edges: .bottom)
         )
-        .disabled(appState.arcPreviewKey != nil)
     }
 
     private var keyboardToggleButton: some View {

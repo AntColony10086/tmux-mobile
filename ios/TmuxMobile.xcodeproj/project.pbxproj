@@ -7,8 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		03524DA2DF0571C31F4D629A /* ArcSwitcherModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */; };
-		0CE38A3C542F69EAED82458B /* ArcSwitcherOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEC447AC5E5EF79B24D5C309 /* ArcSwitcherOverlay.swift */; };
 		16BE03A3C9DC2BAFB2FB6D98 /* CapsuleTitleBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26894958AD4D113F05986265 /* CapsuleTitleBar.swift */; };
 		16D4C49DE8FB02DD729F639D /* FileTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 736A7CE4137A0B3D10614695 /* FileTransfer.swift */; };
 		20D09D81698211ACE8FE9FE2 /* DrawerListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E4D1C5DCFA7AE4518A7782B /* DrawerListView.swift */; };
@@ -18,7 +16,6 @@
 		358E224E456392271259CB89 /* DirectShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CA7AAA65138157643978D50 /* DirectShell.swift */; };
 		35E9CB0700482F555248BEC6 /* ServerFileBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AA7ACB762EE7ED578E97CA8 /* ServerFileBrowser.swift */; };
 		39E3FC5FDB0316C6783687ED /* SFTPTransferClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52778A36842FE7F34A56E2BA /* SFTPTransferClient.swift */; };
-		3F20BA032751F001021C09F2 /* ArcSwitcherModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F8D4D4EB032CEB8258D2277 /* ArcSwitcherModel.swift */; };
 		4157258EE3088D025AF0DF26 /* AppStatePopupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DD9CA197E9537D042429529 /* AppStatePopupTests.swift */; };
 		437693D33799B31C003CD984 /* TransferManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3730D4711CC58E0F2040BECB /* TransferManager.swift */; };
 		459D9B1F34113A4E34B1C8BA /* TmuxPreviewPoller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21C46632D00D1334D5C13D1C /* TmuxPreviewPoller.swift */; };
@@ -45,7 +42,6 @@
 		9CB227F89B57DB1633360462 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B20320297704FBC07195D75 /* SettingsView.swift */; };
 		A537876916A32C786D5C2199 /* SSHTmuxClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B18225E1F36775CFB8FF1603 /* SSHTmuxClient.swift */; };
 		A71263E6E16EE4137119655E /* BottomCreateButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A643FAEC5D7D11B9207C781C /* BottomCreateButton.swift */; };
-		A7DE690CE2DC228DCF84013F /* SessionRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C944E77FEEF64EBD9FD14422 /* SessionRowView.swift */; };
 		B202A90D85C2DAE0E71C7D54 /* InputTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6343CB4871812834594D79A /* InputTextView.swift */; };
 		B76A6D550400F4FE3E09971E /* WarmKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C96D5838BB3EFE3CBB433FC /* WarmKey.swift */; };
 		BAA7395907A7BFBB995C096D /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = C5D3F8F2E78767E1B66B71F5 /* Citadel */; };
@@ -59,6 +55,7 @@
 		EE0AFC26B3094C6FA407F682 /* PopupTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE8780582B5D9843F45820FB /* PopupTerminalView.swift */; };
 		EEAB1D4969A7E12363F8EE86 /* AppStateLRUTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0234B908951530547C21B4 /* AppStateLRUTests.swift */; };
 		F3B9B53E53167E0B548E4D6B /* SessionGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACAFBDB9083DECFEA427B48C /* SessionGridView.swift */; };
+		FCD78D4DC80CEF2796D3F7A8 /* DrawerEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0F9D3286368661B26BFDF39 /* DrawerEntry.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -75,7 +72,6 @@
 		0C96D5838BB3EFE3CBB433FC /* WarmKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarmKey.swift; sourceTree = "<group>"; };
 		0DD7EB7D4F26157E8D7A56BF /* SSHClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHClient.swift; sourceTree = "<group>"; };
 		0E4D1C5DCFA7AE4518A7782B /* DrawerListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerListView.swift; sourceTree = "<group>"; };
-		0F8D4D4EB032CEB8258D2277 /* ArcSwitcherModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSwitcherModel.swift; sourceTree = "<group>"; };
 		17C7275396DE61D1774AF1C3 /* TmuxMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxMobileApp.swift; sourceTree = "<group>"; };
 		1AEAE4AF4E263595514B55C7 /* SpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizer.swift; sourceTree = "<group>"; };
 		21C46632D00D1334D5C13D1C /* TmuxPreviewPoller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxPreviewPoller.swift; sourceTree = "<group>"; };
@@ -88,7 +84,6 @@
 		4D0234B908951530547C21B4 /* AppStateLRUTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStateLRUTests.swift; sourceTree = "<group>"; };
 		51F2481F4D039725B9FA64CB /* ConnectionConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionConfig.swift; sourceTree = "<group>"; };
 		52778A36842FE7F34A56E2BA /* SFTPTransferClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPTransferClient.swift; sourceTree = "<group>"; };
-		52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSwitcherModelTests.swift; sourceTree = "<group>"; };
 		54E8BADA515418B06CB8063A /* ScrollWheelMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollWheelMath.swift; sourceTree = "<group>"; };
 		5EBC025830B86EAF63616E82 /* TerminalThumbnailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalThumbnailView.swift; sourceTree = "<group>"; };
 		67837EF1A1EB9FFB509E89BB /* NewDirectShellSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewDirectShellSheet.swift; sourceTree = "<group>"; };
@@ -105,11 +100,11 @@
 		9B20320297704FBC07195D75 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		9FEA002D62EC1CC55C1BCA37 /* SSHTmuxClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHTmuxClientTests.swift; sourceTree = "<group>"; };
 		A001477A3BC65746574B1041 /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
+		A0F9D3286368661B26BFDF39 /* DrawerEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerEntry.swift; sourceTree = "<group>"; };
 		A643FAEC5D7D11B9207C781C /* BottomCreateButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BottomCreateButton.swift; sourceTree = "<group>"; };
 		ACAFBDB9083DECFEA427B48C /* SessionGridView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionGridView.swift; sourceTree = "<group>"; };
 		ACC74BBEF4AFAE74BF455948 /* TmuxOlderHistoryPill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxOlderHistoryPill.swift; sourceTree = "<group>"; };
 		B18225E1F36775CFB8FF1603 /* SSHTmuxClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHTmuxClient.swift; sourceTree = "<group>"; };
-		C944E77FEEF64EBD9FD14422 /* SessionRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionRowView.swift; sourceTree = "<group>"; };
 		CA641F7B8F9812A764B03276 /* CapsulePaperclipButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsulePaperclipButton.swift; sourceTree = "<group>"; };
 		CB24B3F37FB8676A9C05E37C /* KeychainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainManager.swift; sourceTree = "<group>"; };
 		CE03C4E4CE7EFA12E1C02231 /* StateCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StateCache.swift; sourceTree = "<group>"; };
@@ -124,7 +119,6 @@
 		EB09D35277D91EB41F31F826 /* TerminalHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalHostView.swift; sourceTree = "<group>"; };
 		EFA34B161A8B0130B2A25939 /* TransferProgressOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferProgressOverlay.swift; sourceTree = "<group>"; };
 		F0646C25223123D94BC13A6D /* TmuxMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = TmuxMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		FEC447AC5E5EF79B24D5C309 /* ArcSwitcherOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSwitcherOverlay.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -143,8 +137,6 @@
 		22796D9C2F9A3117E347D037 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				0F8D4D4EB032CEB8258D2277 /* ArcSwitcherModel.swift */,
-				FEC447AC5E5EF79B24D5C309 /* ArcSwitcherOverlay.swift */,
 				A643FAEC5D7D11B9207C781C /* BottomCreateButton.swift */,
 				CA641F7B8F9812A764B03276 /* CapsulePaperclipButton.swift */,
 				26894958AD4D113F05986265 /* CapsuleTitleBar.swift */,
@@ -159,7 +151,6 @@
 				8AA7ACB762EE7ED578E97CA8 /* ServerFileBrowser.swift */,
 				702378C8948D7AADCB756C84 /* SessionCard.swift */,
 				ACAFBDB9083DECFEA427B48C /* SessionGridView.swift */,
-				C944E77FEEF64EBD9FD14422 /* SessionRowView.swift */,
 				9B20320297704FBC07195D75 /* SettingsView.swift */,
 				EB09D35277D91EB41F31F826 /* TerminalHostView.swift */,
 				5EBC025830B86EAF63616E82 /* TerminalThumbnailView.swift */,
@@ -212,7 +203,6 @@
 				7724DCD7A35100337001E223 /* AppStateActivationTests.swift */,
 				4D0234B908951530547C21B4 /* AppStateLRUTests.swift */,
 				2DD9CA197E9537D042429529 /* AppStatePopupTests.swift */,
-				52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */,
 				87518DE79353B27FE7AD9AF1 /* DirectShellTests.swift */,
 				CE4CEB4A503D2DCC2C51127A /* ModelTests.swift */,
 				D18C5CEA68429CF331E5DF2D /* ScrollWheelMathTests.swift */,
@@ -237,6 +227,7 @@
 				DB64071EEB54F9E99CA3A1A5 /* AppState.swift */,
 				51F2481F4D039725B9FA64CB /* ConnectionConfig.swift */,
 				3CA7AAA65138157643978D50 /* DirectShell.swift */,
+				A0F9D3286368661B26BFDF39 /* DrawerEntry.swift */,
 				736A7CE4137A0B3D10614695 /* FileTransfer.swift */,
 				2BFB2C79609803E2B4C2FCE0 /* Session.swift */,
 				7F9DD1CAAC0707D1057753EC /* TerminalMode.swift */,
@@ -353,8 +344,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				7A9F32945203CC6C74D31DCA /* AppState.swift in Sources */,
-				3F20BA032751F001021C09F2 /* ArcSwitcherModel.swift in Sources */,
-				0CE38A3C542F69EAED82458B /* ArcSwitcherOverlay.swift in Sources */,
 				A71263E6E16EE4137119655E /* BottomCreateButton.swift in Sources */,
 				538157665FA0907053E725C3 /* CapsulePaperclipButton.swift in Sources */,
 				16BE03A3C9DC2BAFB2FB6D98 /* CapsuleTitleBar.swift in Sources */,
@@ -362,6 +351,7 @@
 				BAD995CFAF27C5DAE131AFFC /* ConnectionStatusBar.swift in Sources */,
 				9396B2E50EE7A2F6455E0E84 /* ContentView.swift in Sources */,
 				358E224E456392271259CB89 /* DirectShell.swift in Sources */,
+				FCD78D4DC80CEF2796D3F7A8 /* DrawerEntry.swift in Sources */,
 				20D09D81698211ACE8FE9FE2 /* DrawerListView.swift in Sources */,
 				16D4C49DE8FB02DD729F639D /* FileTransfer.swift in Sources */,
 				C5C46ACC9823A33B6698FFAA /* Haptics.swift in Sources */,
@@ -379,7 +369,6 @@
 				53D1AEFD5ACA113A2D5E1EF8 /* Session.swift in Sources */,
 				E5FCAA807376B4AE5F1A5D42 /* SessionCard.swift in Sources */,
 				F3B9B53E53167E0B548E4D6B /* SessionGridView.swift in Sources */,
-				A7DE690CE2DC228DCF84013F /* SessionRowView.swift in Sources */,
 				9CB227F89B57DB1633360462 /* SettingsView.swift in Sources */,
 				4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */,
 				2B9FD9BB8FD42982668E697D /* StateCache.swift in Sources */,
@@ -403,7 +392,6 @@
 				5495A9DEAF3F9B15B528A1F2 /* AppStateActivationTests.swift in Sources */,
 				EEAB1D4969A7E12363F8EE86 /* AppStateLRUTests.swift in Sources */,
 				4157258EE3088D025AF0DF26 /* AppStatePopupTests.swift in Sources */,
-				03524DA2DF0571C31F4D629A /* ArcSwitcherModelTests.swift in Sources */,
 				99E96F12013B67232841C98A /* DirectShellTests.swift in Sources */,
 				8F965C3916EDF0C78740D6B4 /* ModelTests.swift in Sources */,
 				BBAB0A45975C59F7500ADEAB /* SSHTmuxClientTests.swift in Sources */,

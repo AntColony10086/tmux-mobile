@@ -13,10 +13,9 @@ struct DrawerListView: View {
 
     @Namespace private var drawerNS
 
-    /// The key whose terminal currently fills the drawer. `arcPreviewKey`
-    /// wins during a right-edge arc drag; otherwise the committed `activeKey`.
+    /// The key whose terminal currently fills the drawer.
     private var displayKey: WarmKey? {
-        appState.arcPreviewKey ?? appState.activeKey
+        appState.activeKey
     }
 
     /// Unified entries: tmux first (server order), then direct (creation order).
@@ -171,7 +170,7 @@ struct DrawerListView: View {
                         activationOrder: appState.activationOrder,
                         warmTerminals: appState.warmTerminals,
                         displayKey: displayKey,
-                        isPreviewing: appState.arcPreviewKey != nil
+                        isPreviewing: false
                     )
                     .background(Color.black)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -195,12 +194,9 @@ struct DrawerListView: View {
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .animation(.easeOut(duration: 0.22), value: keyboard.height)
         .overlay(alignment: .trailing) {
-            if appState.arcPreviewKey == nil && appState.popupTerminal == nil {
+            if appState.popupTerminal == nil {
                 ScrollWheelOverlay()
             }
-        }
-        .overlay(alignment: .topTrailing) {
-            ArcSwitcherOverlay()
         }
     }
 

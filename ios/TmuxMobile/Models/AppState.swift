@@ -67,10 +67,8 @@ final class AppState {
 
     /// Activation order, oldest first. Stable from the moment a key is
     /// activated until it's deactivated — entering does NOT reorder.
-    /// Used both as the ZStack iteration order (so warm terminals don't
-    /// re-mount on switch) and as the arc switcher's vertical order
-    /// (current session sits at its creation slot, neighbours above and
-    /// below match activation history).
+    /// Used as the ZStack iteration order so warm terminals don't
+    /// re-mount on switch.
     private(set) var activationOrder: [WarmKey] = []
 
     /// Backward-compat alias — only the tmux ids, drop direct shells.
@@ -147,11 +145,6 @@ final class AppState {
     /// Which tmux session id the popup is currently bound to. Used by
     /// auto-close paths. Nil iff popupTerminal is nil.
     var popupActiveForTmuxId: Int? = nil
-
-    /// Non-nil during a right-edge arc switcher drag — the key that
-    /// the finger is currently focused on. The drawer renders
-    /// `arcPreviewKey ?? activeKey`. Spec § 5.5.
-    var arcPreviewKey: WarmKey? = nil
 
     /// Card-menu rename target. DrawerListView observes and presents the
     /// rename sheet. Spec § 8 (grid card ⋯ menu).
