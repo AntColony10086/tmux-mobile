@@ -123,7 +123,21 @@ final class AppState {
         }
     }
     /// Live connection state for the polling client.
-    var connection: ConnectionState = .disconnected
+    var connection: ConnectionState = .disconnected {
+        didSet {
+            // Purge browser cache whenever the connection drops or
+            // errors out — cached files are tied to the live session
+            // (spec § 5 of file-browser).
+            switch connection {
+            case .disconnected, .error:
+                if case .connected = oldValue {
+                    CacheJanitor.purge()
+                }
+            default:
+                break
+            }
+        }
+    }
     /// Current backoff for reconnect attempts, in seconds. Capped at 30.
     private(set) var reconnectBackoff: TimeInterval = 5
 
