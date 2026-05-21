@@ -60,6 +60,13 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
     /// settings sheet — add / delete / reorder; "Reset to Defaults" restores
     /// the standard set.
     var inputBarKeys: [CustomKey]
+    /// Number of columns in the home grid (§ 8). 2..6 valid range.
+    /// Default 3.
+    var gridColumns: Int
+    /// User-defined display order of session cards in the home grid.
+    /// Each string is an encoded `WarmKey` ID (e.g. "tmux:5" or
+    /// "direct:UUID-..."). New sessions append on creation.
+    var cardOrder: [String]
 
     /// The standard set of keys shown by default. Covers Esc/Tab, arrows,
     /// common Ctrl-letter combos (⌃A/E/L/R/U/W/Z), and process-control
@@ -94,7 +101,9 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         autoEnter: true,
         autoScrollToBottom: false,
         maxWarmSessions: 3,
-        inputBarKeys: defaultInputBarKeys
+        inputBarKeys: defaultInputBarKeys,
+        gridColumns: 3,
+        cardOrder: []
     )
 
     /// Validates the user-entered config to determine whether a connection attempt can even be made.
@@ -134,11 +143,14 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         autoScrollToBottom = (try? c.decode(Bool.self, forKey: .autoScrollToBottom)) ?? d.autoScrollToBottom
         maxWarmSessions = (try? c.decode(Int.self, forKey: .maxWarmSessions)) ?? d.maxWarmSessions
         inputBarKeys = (try? c.decode([CustomKey].self, forKey: .inputBarKeys)) ?? d.inputBarKeys
+        gridColumns = (try? c.decode(Int.self, forKey: .gridColumns)) ?? d.gridColumns
+        cardOrder = (try? c.decode([String].self, forKey: .cardOrder)) ?? d.cardOrder
     }
 
     init(host: String, port: Int, username: String, historyTail: Int,
          speechLocale: String, autoEnter: Bool, autoScrollToBottom: Bool,
-         maxWarmSessions: Int, inputBarKeys: [CustomKey]) {
+         maxWarmSessions: Int, inputBarKeys: [CustomKey],
+         gridColumns: Int, cardOrder: [String]) {
         self.host = host
         self.port = port
         self.username = username
@@ -148,5 +160,7 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         self.autoScrollToBottom = autoScrollToBottom
         self.maxWarmSessions = maxWarmSessions
         self.inputBarKeys = inputBarKeys
+        self.gridColumns = gridColumns
+        self.cardOrder = cardOrder
     }
 }

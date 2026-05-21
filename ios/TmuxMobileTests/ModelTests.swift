@@ -103,4 +103,16 @@ final class ModelTests: XCTestCase {
         XCTAssertNotNil(enterKey, "Enter should be in default special keys")
         XCTAssertEqual(enterKey?.bytes, [0x0D], "Enter byte should be 0x0D (CR)")
     }
+
+    func testConnectionConfigDecoderHandlesMissingGridFields() throws {
+        let json = """
+        {"host":"h","port":22,"username":"u","historyTail":2000,
+         "speechLocale":"en-US","autoEnter":true,"autoScrollToBottom":false,
+         "maxWarmSessions":3,"inputBarKeys":[]}
+        """
+        let data = json.data(using: .utf8)!
+        let config = try JSONDecoder().decode(ConnectionConfig.self, from: data)
+        XCTAssertEqual(config.gridColumns, 3)
+        XCTAssertEqual(config.cardOrder, [])
+    }
 }
