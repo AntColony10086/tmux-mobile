@@ -116,6 +116,19 @@ actor SSHTmuxClient {
         return Array(trimmed.utf8)
     }
 
+    /// Capture the current visible content of a tmux pane (no history).
+    /// Used by TmuxPreviewPoller for the home-grid thumbnails (§ 8).
+    ///
+    /// Mirrors `captureOlderPane`: one `transport.run` call, trims the
+    /// trailing newline that `capture-pane -p` always appends.
+    func capturePane(sessionId: Int) async throws -> String {
+        let cmd = Self.pathPrefix
+            + "tmux capture-pane -p -t \(shellSingleQuote("$\(sessionId)"))"
+        let raw = try await transport.run(cmd)
+        let trimmed = raw.hasSuffix("\n") ? String(raw.dropLast()) : raw
+        return trimmed
+    }
+
     /// Returns a factory closure that produces the live `Citadel.SSHClient`
     /// from this client's own transport. Used by `AppState` to wire up
     /// `SFTPTransferClient` without exposing `transport` directly.

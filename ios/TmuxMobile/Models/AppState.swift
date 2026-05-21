@@ -164,6 +164,24 @@ final class AppState {
 
     let transfers: TransferManager
 
+    /// Last polled snapshot text per tmux session id (for grid thumbnails).
+    var lastPreview: [Int: String] = [:]
+
+    /// Backing store for the preview poller (nil until first access).
+    /// `lazy` is incompatible with `@Observable`; use explicit optional + accessor.
+    private var _previewPoller: TmuxPreviewPoller?
+
+    /// Periodic poller for cold tmux sessions' thumbnails.
+    private var previewPoller: TmuxPreviewPoller {
+        if let existing = _previewPoller { return existing }
+        let p = TmuxPreviewPoller(client: client)
+        p.onPreview = { [weak self] sid, text in
+            self?.lastPreview[sid] = text
+        }
+        _previewPoller = p
+        return p
+    }
+
     /// Per-session cwd cache: id → (path, fetchedAt). 30 s TTL.
     private var cwdCache: [Int: (path: String, fetchedAt: Date)] = [:]
     private static let cwdCacheTTL: TimeInterval = 30
@@ -195,6 +213,25 @@ final class AppState {
         guard let actually = try? await client.paneInMode(forId: id) else { return }
         if inScrollback != actually {
             inScrollback = actually
+        }
+    }
+
+    /// Refresh the preview poller's session list. Called when:
+    ///   - The home grid appears (activeKey transitions to nil).
+    ///   - Sessions list changes.
+    /// Pauses (stops the poller) when activeKey is non-nil.
+    func refreshPreviewPolling() {
+        if activeKey != nil {
+            previewPoller.stop()
+            return
+        }
+        let coldTmuxIds = sessions
+            .map { $0.id }
+            .filter { warmTerminals[.tmux($0)] == nil }
+        if coldTmuxIds.isEmpty {
+            previewPoller.stop()
+        } else {
+            previewPoller.start(sessionIds: coldTmuxIds)
         }
     }
 
@@ -345,6 +382,7 @@ final class AppState {
             if self.sessions != fresh {
                 self.sessions = fresh
                 await StateCache.shared.saveSessions(fresh)
+                refreshPreviewPolling()
             }
             if !connection.isOnline {
                 connection = .connected
@@ -598,6 +636,7 @@ final class AppState {
         }
         activeKey = key
         lastEnteredAt[key] = Date()
+        refreshPreviewPolling()
     }
 
     /// Swap to the previous active session (⇆ button, spec § 7).
@@ -629,6 +668,7 @@ final class AppState {
             closePopup()
         }
         activeKey = nil
+        refreshPreviewPolling()
     }
 
     /// Toggle the sticky Ctrl modifier. Highlights the Ctrl button in the
