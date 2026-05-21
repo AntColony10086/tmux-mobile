@@ -126,6 +126,7 @@ TmuxMobile/
 │   ├── CapsuleTitleBar.swift    capsule chrome: ⇆ swap + name + popup-toggle (spec § 7)
 │   ├── CapsulePaperclipButton.swift  floating 📎 chrome for file upload (spec § 4b)
 │   ├── InputTextView.swift      UITextView wrapper (orphan after P1; deletion deferred)
+│   ├── VoicePushToTalkOverlay.swift left-edge voice + edit overlay (spec § 9)
 │   ├── ScrollWheelOverlay.swift     right-edge summon to scroll wheel (spec § 2)
 │   ├── ScrollWheelMath.swift        velocity-tier + line-per-pt + inertia math
 │   ├── TmuxOlderHistoryPill.swift   load 1k more lines from tmux capture-pane
