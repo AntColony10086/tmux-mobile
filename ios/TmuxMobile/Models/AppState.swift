@@ -161,6 +161,10 @@ final class AppState {
     /// presents the kill alert. Spec § 8.
     var pendingKill: DrawerEntry? = nil
 
+    /// Drives the "新建" confirmation dialog. Hoisted from DrawerListView
+    /// so SessionGridView can trigger it without passing closures. Spec § 8.
+    var showCreateTypeDialog: Bool = false
+
     // MARK: - Tasks
 
     private var reconnectTask: Task<Void, Never>?

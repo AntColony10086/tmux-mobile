@@ -4,7 +4,6 @@ import SwiftUI
 struct DrawerListView: View {
     @Environment(AppState.self) private var appState
 
-    @State private var showCreateTypeDialog = false
     @State private var showNewTmuxSheet = false
     @State private var showNewDirectShellSheet = false
     @State private var renameTarget: DrawerEntry?
@@ -51,7 +50,14 @@ struct DrawerListView: View {
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.85),
                    value: appState.activeKey)
-        .confirmationDialog("新建", isPresented: $showCreateTypeDialog, titleVisibility: .visible) {
+        .confirmationDialog(
+            "新建",
+            isPresented: Binding(
+                get: { appState.showCreateTypeDialog },
+                set: { appState.showCreateTypeDialog = $0 }
+            ),
+            titleVisibility: .visible
+        ) {
             Button("新建 tmux 会话") { showNewTmuxSheet = true }
             Button("新建 SSH 直连终端") { showNewDirectShellSheet = true }
             Button("取消", role: .cancel) { }
@@ -94,7 +100,7 @@ struct DrawerListView: View {
 
             if appState.activeKey == nil {
                 BottomCreateButton(enabled: appState.connection.isOnline) {
-                    showCreateTypeDialog = true
+                    appState.showCreateTypeDialog = true
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }

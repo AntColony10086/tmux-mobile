@@ -58,6 +58,7 @@
 		E5FCAA807376B4AE5F1A5D42 /* SessionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 702378C8948D7AADCB756C84 /* SessionCard.swift */; };
 		EE0AFC26B3094C6FA407F682 /* PopupTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE8780582B5D9843F45820FB /* PopupTerminalView.swift */; };
 		EEAB1D4969A7E12363F8EE86 /* AppStateLRUTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0234B908951530547C21B4 /* AppStateLRUTests.swift */; };
+		F3B9B53E53167E0B548E4D6B /* SessionGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACAFBDB9083DECFEA427B48C /* SessionGridView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -105,6 +106,7 @@
 		9FEA002D62EC1CC55C1BCA37 /* SSHTmuxClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHTmuxClientTests.swift; sourceTree = "<group>"; };
 		A001477A3BC65746574B1041 /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		A643FAEC5D7D11B9207C781C /* BottomCreateButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BottomCreateButton.swift; sourceTree = "<group>"; };
+		ACAFBDB9083DECFEA427B48C /* SessionGridView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionGridView.swift; sourceTree = "<group>"; };
 		ACC74BBEF4AFAE74BF455948 /* TmuxOlderHistoryPill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxOlderHistoryPill.swift; sourceTree = "<group>"; };
 		B18225E1F36775CFB8FF1603 /* SSHTmuxClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHTmuxClient.swift; sourceTree = "<group>"; };
 		C944E77FEEF64EBD9FD14422 /* SessionRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionRowView.swift; sourceTree = "<group>"; };
@@ -156,6 +158,7 @@
 				E3741FC44F7953D70C9CA761 /* ScrollWheelOverlay.swift */,
 				8AA7ACB762EE7ED578E97CA8 /* ServerFileBrowser.swift */,
 				702378C8948D7AADCB756C84 /* SessionCard.swift */,
+				ACAFBDB9083DECFEA427B48C /* SessionGridView.swift */,
 				C944E77FEEF64EBD9FD14422 /* SessionRowView.swift */,
 				9B20320297704FBC07195D75 /* SettingsView.swift */,
 				EB09D35277D91EB41F31F826 /* TerminalHostView.swift */,
@@ -375,6 +378,7 @@
 				35E9CB0700482F555248BEC6 /* ServerFileBrowser.swift in Sources */,
 				53D1AEFD5ACA113A2D5E1EF8 /* Session.swift in Sources */,
 				E5FCAA807376B4AE5F1A5D42 /* SessionCard.swift in Sources */,
+				F3B9B53E53167E0B548E4D6B /* SessionGridView.swift in Sources */,
 				A7DE690CE2DC228DCF84013F /* SessionRowView.swift in Sources */,
 				9CB227F89B57DB1633360462 /* SettingsView.swift in Sources */,
 				4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */,
