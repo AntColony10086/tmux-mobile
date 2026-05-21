@@ -54,6 +54,7 @@
 		D944E7B5FCAE326578E3E6D1 /* TerminalSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D76A015631470F92623FAA09 /* TerminalSession.swift */; };
 		DAE740A7CDAF5B753277182F /* TerminalHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB09D35277D91EB41F31F826 /* TerminalHostView.swift */; };
 		EE0AFC26B3094C6FA407F682 /* PopupTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE8780582B5D9843F45820FB /* PopupTerminalView.swift */; };
+		EEAB1D4969A7E12363F8EE86 /* AppStateLRUTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0234B908951530547C21B4 /* AppStateLRUTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -79,6 +80,7 @@
 		3730D4711CC58E0F2040BECB /* TransferManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferManager.swift; sourceTree = "<group>"; };
 		3CA7AAA65138157643978D50 /* DirectShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectShell.swift; sourceTree = "<group>"; };
 		40CC4FDD472C9BEC6911F07B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		4D0234B908951530547C21B4 /* AppStateLRUTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStateLRUTests.swift; sourceTree = "<group>"; };
 		51F2481F4D039725B9FA64CB /* ConnectionConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionConfig.swift; sourceTree = "<group>"; };
 		52778A36842FE7F34A56E2BA /* SFTPTransferClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPTransferClient.swift; sourceTree = "<group>"; };
 		52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSwitcherModelTests.swift; sourceTree = "<group>"; };
@@ -196,6 +198,7 @@
 			isa = PBXGroup;
 			children = (
 				7724DCD7A35100337001E223 /* AppStateActivationTests.swift */,
+				4D0234B908951530547C21B4 /* AppStateLRUTests.swift */,
 				2DD9CA197E9537D042429529 /* AppStatePopupTests.swift */,
 				52BF83BC5E78C53C76AFABC1 /* ArcSwitcherModelTests.swift */,
 				87518DE79353B27FE7AD9AF1 /* DirectShellTests.swift */,
@@ -382,6 +385,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5495A9DEAF3F9B15B528A1F2 /* AppStateActivationTests.swift in Sources */,
+				EEAB1D4969A7E12363F8EE86 /* AppStateLRUTests.swift in Sources */,
 				4157258EE3088D025AF0DF26 /* AppStatePopupTests.swift in Sources */,
 				03524DA2DF0571C31F4D629A /* ArcSwitcherModelTests.swift in Sources */,
 				99E96F12013B67232841C98A /* DirectShellTests.swift in Sources */,

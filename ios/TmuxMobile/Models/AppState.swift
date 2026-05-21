@@ -57,6 +57,14 @@ final class AppState {
     /// the user explicitly controls activation via the drawer dot.
     var warmTerminals: [WarmKey: TerminalSession] = [:]
 
+    /// Most-recent prior `activeKey` for the ⇆ swap button (§ 7).
+    /// Updated in `enter(_:)` whenever the active key changes.
+    var previousActiveKey: WarmKey? = nil
+
+    /// Per-warm-key last-entered timestamp. Used by `evictLeastRecentlyUsed`
+    /// to pick a victim when the warm pool is at capacity (spec § 8).
+    var lastEnteredAt: [WarmKey: Date] = [:]
+
     /// Activation order, oldest first. Stable from the moment a key is
     /// activated until it's deactivated — entering does NOT reorder.
     /// Used both as the ZStack iteration order (so warm terminals don't
@@ -524,6 +532,10 @@ final class AppState {
             if self.activeKey == key {
                 self.activeKey = nil
             }
+            if self.previousActiveKey == key {
+                self.previousActiveKey = nil
+            }
+            self.lastEnteredAt.removeValue(forKey: key)
         }
         warmTerminals[key] = session
         activationOrder.append(key)
@@ -563,6 +575,10 @@ final class AppState {
             if self.activeKey == key {
                 self.activeKey = nil
             }
+            if self.previousActiveKey == key {
+                self.previousActiveKey = nil
+            }
+            self.lastEnteredAt.removeValue(forKey: key)
         }
         warmTerminals[key] = session
         activationOrder.append(key)
@@ -577,7 +593,34 @@ final class AppState {
         if let tmuxId = popupActiveForTmuxId, key.tmuxSessionId != tmuxId {
             closePopup()
         }
+        if let current = activeKey, current != key {
+            previousActiveKey = current
+        }
         activeKey = key
+        lastEnteredAt[key] = Date()
+    }
+
+    /// Swap to the previous active session (⇆ button, spec § 7).
+    /// No-op if `previousActiveKey` is nil or no longer warm.
+    func swapToPrevious() {
+        guard let prev = previousActiveKey,
+              warmTerminals[prev] != nil else { return }
+        enter(prev)
+    }
+
+    /// Evict the least-recently-used warm session that is neither the
+    /// active nor the previous session (spec § 8).
+    func evictLeastRecentlyUsed() {
+        var protected: Set<WarmKey> = []
+        if let active = activeKey { protected.insert(active) }
+        if let previous = previousActiveKey { protected.insert(previous) }
+        let candidates = warmTerminals.keys.filter { !protected.contains($0) }
+        guard let victim = candidates.min(by: { (a, b) in
+            let ta = lastEnteredAt[a] ?? .distantPast
+            let tb = lastEnteredAt[b] ?? .distantPast
+            return ta < tb
+        }) else { return }
+        deactivate(victim)
     }
 
     /// Hide the active session (return to list). Warm pool untouched.
@@ -621,6 +664,10 @@ final class AppState {
         if activeKey == key {
             activeKey = nil
         }
+        if previousActiveKey == key {
+            previousActiveKey = nil
+        }
+        lastEnteredAt.removeValue(forKey: key)
     }
 
     /// True iff a tmux session has a live warm PTY attached.
@@ -647,6 +694,8 @@ final class AppState {
         warmTerminals.removeAll()
         activationOrder.removeAll()
         activeKey = nil
+        previousActiveKey = nil
+        lastEnteredAt.removeAll()
         inScrollback = false
     }
 }
