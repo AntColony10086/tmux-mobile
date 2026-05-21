@@ -52,8 +52,9 @@ struct TerminalHostView: UIViewRepresentable {
             view.feed(byteArray: bytes[...])
         }
 
-        // Wire focus-request callbacks so the InputBar keyboard button can
-        // drive first-responder on this terminal view (Task 8).
+        // Bridge the session's focus-request callbacks to UIKit
+        // becomeFirstResponder / resignFirstResponder so the InputBar
+        // keyboard toggle can show/hide the soft keyboard.
         session.requestFocus = { [weak view] in
             _ = view?.becomeFirstResponder()
         }
