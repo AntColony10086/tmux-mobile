@@ -153,6 +153,14 @@ final class AppState {
     /// `arcPreviewKey ?? activeKey`. Spec § 5.5.
     var arcPreviewKey: WarmKey? = nil
 
+    /// Card-menu rename target. DrawerListView observes and presents the
+    /// rename sheet. Spec § 8 (grid card ⋯ menu).
+    var pendingRename: DrawerEntry? = nil
+
+    /// Card-menu delete-confirm target. DrawerListView observes and
+    /// presents the kill alert. Spec § 8.
+    var pendingKill: DrawerEntry? = nil
+
     // MARK: - Tasks
 
     private var reconnectTask: Task<Void, Never>?
@@ -637,6 +645,19 @@ final class AppState {
         activeKey = key
         lastEnteredAt[key] = Date()
         refreshPreviewPolling()
+    }
+
+    /// Tap-on-card flow (§ 8): activate-with-evict + enter. If the key is
+    /// already warm, just enter. If not, LRU-evict when at the warm cap
+    /// then activate. Final step is always `enter(key)`.
+    func tapCard(_ key: WarmKey) {
+        if warmTerminals[key] == nil {
+            if warmTerminals.count >= config.maxWarmSessions {
+                evictLeastRecentlyUsed()
+            }
+            activate(key)
+        }
+        enter(key)
     }
 
     /// Swap to the previous active session (⇆ button, spec § 7).
