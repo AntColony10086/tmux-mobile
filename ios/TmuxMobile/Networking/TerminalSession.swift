@@ -44,6 +44,12 @@ final class TerminalSession {
     /// Used by ScrollWheelOverlay (spec § 2).
     weak var terminalViewRef: UIView?
 
+    /// Rolling tail of recent terminal output for the home-grid
+    /// thumbnail (spec § 8). Updated as bytes arrive over SSH. Capped
+    /// at ~4 KB so unbounded output can't blow up memory.
+    private(set) var previewText: String = ""
+    private static let previewTextCap: Int = 4096
+
     /// The SSH-tmux command client shared with `AppState`. Set by `AppState`
     /// after constructing the session for any `.tmuxAttach` session; left nil
     /// for direct-shell sessions (where `fetchOlderHistory` is a no-op).
@@ -168,7 +174,10 @@ final class TerminalSession {
                                     }
                                     if !bytes.isEmpty {
                                         let data = Data(bytes)
-                                        await MainActor.run { self?.onBytes?(data) }
+                                        await MainActor.run {
+                                            self?.onBytes?(data)
+                                            self?.appendPreview(data)
+                                        }
                                     }
                                 }
                             } catch {
@@ -290,5 +299,16 @@ final class TerminalSession {
         closeContinuation = nil
         task = nil
         onClose?(error)
+    }
+
+    /// Append incoming PTY bytes to the rolling preview tail used by
+    /// the home-grid thumbnail. Trims to `previewTextCap` bytes so
+    /// unbounded output can't grow the tail forever.
+    private func appendPreview(_ data: Data) {
+        guard let s = String(data: data, encoding: .utf8) else { return }
+        previewText += s
+        if previewText.utf8.count > Self.previewTextCap {
+            previewText = String(previewText.suffix(Self.previewTextCap))
+        }
     }
 }

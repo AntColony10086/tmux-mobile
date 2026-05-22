@@ -244,19 +244,19 @@ final class AppState {
     /// Refresh the preview poller's session list. Called when:
     ///   - The home grid appears (activeKey transitions to nil).
     ///   - Sessions list changes.
-    /// Pauses (stops the poller) when activeKey is non-nil.
+    /// Pauses (stops the poller) when activeKey is non-nil. Polls
+    /// ALL tmux sessions in the grid (warm + cold) so every card has
+    /// an up-to-date thumbnail — no special-case for warm.
     func refreshPreviewPolling() {
         if activeKey != nil {
             previewPoller.stop()
             return
         }
-        let coldTmuxIds = sessions
-            .map { $0.id }
-            .filter { warmTerminals[.tmux($0)] == nil }
-        if coldTmuxIds.isEmpty {
+        let allTmuxIds = sessions.map { $0.id }
+        if allTmuxIds.isEmpty {
             previewPoller.stop()
         } else {
-            previewPoller.start(sessionIds: coldTmuxIds)
+            previewPoller.start(sessionIds: allTmuxIds)
         }
     }
 

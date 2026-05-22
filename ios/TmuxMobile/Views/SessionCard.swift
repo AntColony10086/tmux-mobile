@@ -2,10 +2,15 @@ import SwiftUI
 import UIKit
 
 /// One card in the home grid (§ 8). Renders a session's thumbnail
-/// (live placeholder for warm sessions — the actual SwiftTerm view is
-/// layered separately by DrawerListView via matchedGeometryEffect),
-/// or polled snapshot for cold tmux, or "tap to start" for cold direct
-/// shells. Floating name chip top-left, ⋯ menu top-right.
+/// for every session type — no warm/cold special case:
+/// - tmux: `appState.lastPreview[id]` (TmuxPreviewPoller polls every
+///   2.5s regardless of warm state)
+/// - direct shell (warm): the session's rolling `previewText` tail
+///   (updated as PTY bytes arrive)
+/// - direct shell (cold): "Tap to start" placeholder (no remote
+///   content yet)
+/// - browser: folder icon + starting path
+/// Floating name chip top-left, ⋯ menu top-right.
 struct SessionCard: View {
     @Environment(AppState.self) private var appState
 
@@ -76,8 +81,36 @@ struct SessionCard: View {
 
     @ViewBuilder
     private var thumbnailContent: some View {
-        if case .browser(let session) = entry {
-            // Browser: no warm/cold distinction — always show folder icon + path
+        switch entry {
+        case .tmux(let session):
+            // Same render for warm and cold — TmuxPreviewPoller polls
+            // every 2.5s regardless of warm state.
+            if let snapshot = appState.lastPreview[session.id], !snapshot.isEmpty {
+                TerminalThumbnailView(text: snapshot)
+            } else {
+                Text("…")
+                    .font(.system(size: 8))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        case .direct:
+            // Warm direct shell: render the rolling preview from the
+            // live PTY's TerminalSession. Cold (no warm session yet):
+            // "Tap to start" — no remote content exists.
+            if let session = appState.warmTerminals[entry.id], !session.previewText.isEmpty {
+                TerminalThumbnailView(text: session.previewText)
+            } else {
+                VStack(spacing: 4) {
+                    Image(systemName: "terminal")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.secondary)
+                    Text("Tap to start")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        case .browser(let session):
             VStack(spacing: 6) {
                 Image(systemName: "folder.fill")
                     .font(.system(size: 28))
@@ -90,36 +123,6 @@ struct SessionCard: View {
                     .padding(.horizontal, 8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if appState.warmTerminals[entry.id] != nil {
-            // Warm: live SwiftTerm view is layered separately by
-            // DrawerListView via matchedGeometryEffect. Render only the
-            // background placeholder; the real view appears in this
-            // card's frame slot.
-            Color.black
-        } else {
-            switch entry {
-            case .tmux(let session):
-                if let snapshot = appState.lastPreview[session.id] {
-                    TerminalThumbnailView(text: snapshot)
-                } else {
-                    Text("…")
-                        .font(.system(size: 8))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            case .direct:
-                VStack(spacing: 4) {
-                    Image(systemName: "terminal")
-                        .font(.system(size: 18))
-                        .foregroundStyle(.secondary)
-                    Text("Tap to start")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .browser:
-                EmptyView()  // unreachable — handled above
-            }
         }
     }
 
