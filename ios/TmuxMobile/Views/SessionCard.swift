@@ -84,11 +84,13 @@ struct SessionCard: View {
     private var thumbnailContent: some View {
         switch entry {
         case .tmux(let session):
-            // Warm: real-time from the session's onBytes-driven
-            // previewText. Cold: 2.5s polled snapshot from
-            // TmuxPreviewPoller. Either way, same render path.
-            if let warm = appState.warmTerminals[entry.id], !warm.previewText.isEmpty {
-                TerminalThumbnailView(text: warm.previewText)
+            // Warm: TerminalMirrorView — real SwiftTerm rendering of
+            // the same byte stream, scaled to fit the card. Identical
+            // visual to the expanded view.
+            // Cold (not yet warm): TerminalThumbnailView fallback from
+            // the 2.5s capture-pane poller.
+            if let warm = appState.warmTerminals[entry.id] {
+                scaledMirror(of: warm)
             } else if let snapshot = appState.lastPreview[session.id], !snapshot.isEmpty {
                 TerminalThumbnailView(text: snapshot)
             } else {
@@ -98,11 +100,9 @@ struct SessionCard: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         case .direct:
-            // Warm direct shell: rolling preview from the live PTY's
-            // TerminalSession (real-time). Cold (no warm session yet):
-            // "Tap to start" — no remote content exists.
-            if let session = appState.warmTerminals[entry.id], !session.previewText.isEmpty {
-                TerminalThumbnailView(text: session.previewText)
+            // Warm direct shell: live mirror. Cold: "Tap to start".
+            if let warm = appState.warmTerminals[entry.id] {
+                scaledMirror(of: warm)
             } else {
                 VStack(spacing: 4) {
                     Image(systemName: "terminal")
@@ -138,5 +138,24 @@ struct SessionCard: View {
             return .yellow  // warm/active terminal
         }
         return .gray  // cold
+    }
+
+    /// Render the session's live SwiftTerm mirror at a fixed "natural"
+    /// size, then scale it down to fit the card. The natural size
+    /// matches an iPhone-ish portrait terminal area (393×590 — 2:3
+    /// aspect matching the card). Result: cards look like a scaled
+    /// version of the expanded session, not a different rendering.
+    @ViewBuilder
+    private func scaledMirror(of session: TerminalSession) -> some View {
+        GeometryReader { geo in
+            let naturalWidth: CGFloat = 393
+            let naturalHeight: CGFloat = naturalWidth * 1.5   // 2:3
+            let scale = geo.size.width / naturalWidth
+            TerminalMirrorView(session: session)
+                .frame(width: naturalWidth, height: naturalHeight)
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: geo.size.width, height: naturalHeight * scale)
+                .clipped()
+        }
     }
 }

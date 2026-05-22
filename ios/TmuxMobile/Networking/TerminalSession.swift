@@ -52,6 +52,29 @@ final class TerminalSession {
     private(set) var previewText: String = ""
     private static let previewTextCap: Int = 4096
 
+    /// Multicast PTY byte stream. Each subscriber (TerminalMirrorView)
+    /// receives every byte the session sees. New subscribers also get
+    /// an immediate replay of `previewText` so the mirror's SwiftTerm
+    /// has something to render before the next byte arrives.
+    private var byteSubscribers: [UUID: (Data) -> Void] = [:]
+
+    /// Register a closure to receive every PTY byte. Returns a token
+    /// to pass to `unsubscribeBytes`. Replays previewText immediately
+    /// so the new subscriber is up-to-date.
+    func subscribeBytes(_ closure: @escaping (Data) -> Void) -> UUID {
+        let id = UUID()
+        byteSubscribers[id] = closure
+        if !previewText.isEmpty {
+            closure(Data(previewText.utf8))
+        }
+        return id
+    }
+
+    /// Drop a subscriber. Safe to call with an unknown id (no-op).
+    func unsubscribeBytes(_ id: UUID) {
+        byteSubscribers.removeValue(forKey: id)
+    }
+
     /// The SSH-tmux command client shared with `AppState`. Set by `AppState`
     /// after constructing the session for any `.tmuxAttach` session; left nil
     /// for direct-shell sessions (where `fetchOlderHistory` is a no-op).
@@ -179,6 +202,7 @@ final class TerminalSession {
                                         await MainActor.run {
                                             self?.onBytes?(data)
                                             self?.appendPreview(data)
+                                            self?.notifyByteSubscribers(data)
                                         }
                                     }
                                 }
@@ -241,7 +265,9 @@ final class TerminalSession {
             // callers ever drive this from a background task.
             await MainActor.run {
                 if !bytes.isEmpty {
-                    onBytes?(Data(bytes))
+                    let data = Data(bytes)
+                    onBytes?(data)
+                    notifyByteSubscribers(data)
                 }
             }
         } catch {
@@ -301,6 +327,13 @@ final class TerminalSession {
         closeContinuation = nil
         task = nil
         onClose?(error)
+    }
+
+    /// Fan out bytes to every active mirror subscriber.
+    private func notifyByteSubscribers(_ data: Data) {
+        for sub in byteSubscribers.values {
+            sub(data)
+        }
     }
 
     /// Append incoming PTY bytes to the rolling preview tail used by

@@ -59,6 +59,7 @@
 		C6D773D9ADA2F08710A40A03 /* TmuxMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17C7275396DE61D1774AF1C3 /* TmuxMobileApp.swift */; };
 		CCF20327B7C168CAE1754E45 /* BrowserSurfaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15367B840021426CCF930FE3 /* BrowserSurfaceView.swift */; };
 		D3A4795D78F23ACAFAF12E75 /* SettingsInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC6A0B47342162598DC4A850 /* SettingsInputView.swift */; };
+		D6532CB7AA81E5E38ED3463B /* TerminalMirrorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 733444604C86078FC0104767 /* TerminalMirrorView.swift */; };
 		D7E89D2244B5DAA5F36E20B1 /* SettingsAdvancedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 438011AF6BEF3A6A96C1996F /* SettingsAdvancedView.swift */; };
 		D944E7B5FCAE326578E3E6D1 /* TerminalSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D76A015631470F92623FAA09 /* TerminalSession.swift */; };
 		DAE740A7CDAF5B753277182F /* TerminalHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB09D35277D91EB41F31F826 /* TerminalHostView.swift */; };
@@ -109,6 +110,7 @@
 		702378C8948D7AADCB756C84 /* SessionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionCard.swift; sourceTree = "<group>"; };
 		715D294A9777E34BC15B3DAC /* WarmKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarmKeyTests.swift; sourceTree = "<group>"; };
 		726A771F55074BE7E627D20B /* DirectoryPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectoryPickerSheet.swift; sourceTree = "<group>"; };
+		733444604C86078FC0104767 /* TerminalMirrorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalMirrorView.swift; sourceTree = "<group>"; };
 		736A7CE4137A0B3D10614695 /* FileTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileTransfer.swift; sourceTree = "<group>"; };
 		7724DCD7A35100337001E223 /* AppStateActivationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStateActivationTests.swift; sourceTree = "<group>"; };
 		7B01BA799F90D55E44237D2D /* ConnectionStatusBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionStatusBar.swift; sourceTree = "<group>"; };
@@ -192,6 +194,7 @@
 				ACAFBDB9083DECFEA427B48C /* SessionGridView.swift */,
 				9B20320297704FBC07195D75 /* SettingsView.swift */,
 				EB09D35277D91EB41F31F826 /* TerminalHostView.swift */,
+				733444604C86078FC0104767 /* TerminalMirrorView.swift */,
 				5EBC025830B86EAF63616E82 /* TerminalThumbnailView.swift */,
 				ACC74BBEF4AFAE74BF455948 /* TmuxOlderHistoryPill.swift */,
 				EFA34B161A8B0130B2A25939 /* TransferProgressOverlay.swift */,
@@ -428,6 +431,7 @@
 				4A429A3CCFDE4A386326F3C1 /* SpeechRecognizer.swift in Sources */,
 				2B9FD9BB8FD42982668E697D /* StateCache.swift in Sources */,
 				DAE740A7CDAF5B753277182F /* TerminalHostView.swift in Sources */,
+				D6532CB7AA81E5E38ED3463B /* TerminalMirrorView.swift in Sources */,
 				2BB3E74ECF4DC406B076CDA8 /* TerminalMode.swift in Sources */,
 				D944E7B5FCAE326578E3E6D1 /* TerminalSession.swift in Sources */,
 				4C1F91BD0D488B25C0360707 /* TerminalThumbnailView.swift in Sources */,
