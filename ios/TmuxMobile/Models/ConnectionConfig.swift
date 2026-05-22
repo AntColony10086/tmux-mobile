@@ -103,7 +103,7 @@ struct ConnectionConfig: Codable, Equatable, Sendable {
         autoScrollToBottom: false,
         maxWarmSessions: 3,
         inputBarKeys: defaultInputBarKeys,
-        gridColumns: 3,
+        gridColumns: 0,   // 0 = auto: 2 on iPhone / 4 on iPad
         cardOrder: [],
         recentBrowserPaths: []
     )

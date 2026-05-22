@@ -408,6 +408,7 @@ final class AppState {
                 self.sessions = fresh
                 await StateCache.shared.saveSessions(fresh)
                 refreshPreviewPolling()
+                autoWarmAllSessions(fresh)
             }
             if !connection.isOnline {
                 connection = .connected
@@ -415,6 +416,28 @@ final class AppState {
             }
         } catch {
             await handleClientError(error)
+        }
+    }
+
+    /// Per user request: every tmux session in the list gets a live
+    /// SSH PTY attached automatically so each grid card stays
+    /// real-time and tap-to-enter is instant. Already-warm sessions
+    /// are skipped (idempotent). Tmux sessions that vanished from the
+    /// fresh list have their warm sessions torn down.
+    private func autoWarmAllSessions(_ fresh: [TmuxSession]) {
+        let freshKeys = Set(fresh.map { WarmKey.tmux($0.id) })
+        // Warm new sessions
+        for s in fresh {
+            let key = WarmKey.tmux(s.id)
+            if warmTerminals[key] == nil {
+                activate(key)
+            }
+        }
+        // Tear down sessions no longer present
+        for key in Array(warmTerminals.keys) {
+            if case .tmux = key, !freshKeys.contains(key) {
+                deactivate(key)
+            }
         }
     }
 
@@ -470,13 +493,15 @@ final class AppState {
 
     // MARK: - Direct shell CRUD
 
-    /// Append a new direct-shell row to the drawer. Returns its UUID.
-    /// Does NOT open an SSH connection — call `activate(.direct(id))`
-    /// to connect.
+    /// Append a new direct-shell row to the drawer and immediately
+    /// warm it (per user request — no manual activation step). The
+    /// card's thumbnail starts showing PTY output as soon as the
+    /// shell connects.
     @discardableResult
     func createDirectShell(name: String, cwd: String?) -> UUID {
         let shell = DirectShell(id: UUID(), name: name, initialCwd: cwd)
         directShells.append(shell)
+        activate(.direct(shell.id))
         return shell.id
     }
 

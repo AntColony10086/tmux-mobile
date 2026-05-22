@@ -1,14 +1,15 @@
 import SwiftUI
 import UIKit
 
-/// One card in the home grid (§ 8). Renders a session's thumbnail
-/// for every session type — no warm/cold special case:
-/// - tmux: `appState.lastPreview[id]` (TmuxPreviewPoller polls every
-///   2.5s regardless of warm state)
-/// - direct shell (warm): the session's rolling `previewText` tail
-///   (updated as PTY bytes arrive)
-/// - direct shell (cold): "Tap to start" placeholder (no remote
-///   content yet)
+/// One card in the home grid (§ 8). Every session renders a
+/// thumbnail — same visual, different data sources picked for
+/// freshness:
+/// - tmux warm: the session's rolling `previewText` tail
+///   (real-time, updated as PTY bytes arrive)
+/// - tmux cold: `appState.lastPreview[id]` (TmuxPreviewPoller polls
+///   every 2.5s)
+/// - direct shell warm: `previewText` (real-time)
+/// - direct shell cold: "Tap to start" placeholder
 /// - browser: folder icon + starting path
 /// Floating name chip top-left, ⋯ menu top-right.
 struct SessionCard: View {
@@ -83,9 +84,12 @@ struct SessionCard: View {
     private var thumbnailContent: some View {
         switch entry {
         case .tmux(let session):
-            // Same render for warm and cold — TmuxPreviewPoller polls
-            // every 2.5s regardless of warm state.
-            if let snapshot = appState.lastPreview[session.id], !snapshot.isEmpty {
+            // Warm: real-time from the session's onBytes-driven
+            // previewText. Cold: 2.5s polled snapshot from
+            // TmuxPreviewPoller. Either way, same render path.
+            if let warm = appState.warmTerminals[entry.id], !warm.previewText.isEmpty {
+                TerminalThumbnailView(text: warm.previewText)
+            } else if let snapshot = appState.lastPreview[session.id], !snapshot.isEmpty {
                 TerminalThumbnailView(text: snapshot)
             } else {
                 Text("…")
@@ -94,8 +98,8 @@ struct SessionCard: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         case .direct:
-            // Warm direct shell: render the rolling preview from the
-            // live PTY's TerminalSession. Cold (no warm session yet):
+            // Warm direct shell: rolling preview from the live PTY's
+            // TerminalSession (real-time). Cold (no warm session yet):
             // "Tap to start" — no remote content exists.
             if let session = appState.warmTerminals[entry.id], !session.previewText.isEmpty {
                 TerminalThumbnailView(text: session.previewText)

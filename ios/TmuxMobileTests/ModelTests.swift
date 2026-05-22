@@ -112,7 +112,10 @@ final class ModelTests: XCTestCase {
         """
         let data = json.data(using: .utf8)!
         let config = try JSONDecoder().decode(ConnectionConfig.self, from: data)
-        XCTAssertEqual(config.gridColumns, 3)
+        // 0 = auto (resolved at render time by SessionGridView to 2 on
+        // iPhone / 4 on iPad). Existing UserDefaults without the field
+        // fall back to this default.
+        XCTAssertEqual(config.gridColumns, 0)
         XCTAssertEqual(config.cardOrder, [])
     }
 }

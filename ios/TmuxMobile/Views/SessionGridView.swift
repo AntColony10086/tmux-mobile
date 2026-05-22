@@ -4,17 +4,20 @@ import UIKit
 /// Home grid (§ 8) shown when no session is active. Replaces the
 /// vertical-list `DrawerListView` layout. Zero gutters between cards;
 /// a 0.5pt hairline divider drawn around each cell. Column count
-/// is `appState.config.gridColumns` (2..6, default 3), adjustable via
-/// pinch.
+/// is `appState.config.gridColumns` (2..6); when unset (0) defaults
+/// to 2 on iPhone / 4 on iPad. Pinch in/out adjusts and persists.
 struct SessionGridView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let namespace: Namespace.ID
 
     @State private var pinchStartColumns: Int? = nil
 
     private var columns: Int {
         let v = appState.config.gridColumns
-        return min(6, max(2, v))
+        if v >= 2 && v <= 6 { return v }
+        // Auto: iPad regular = 4, iPhone compact = 2
+        return sizeClass == .regular ? 4 : 2
     }
 
     private var entries: [DrawerEntry] {
@@ -81,7 +84,9 @@ struct SessionGridView: View {
         MagnificationGesture()
             .onChanged { scale in
                 if pinchStartColumns == nil {
-                    pinchStartColumns = appState.config.gridColumns
+                    // Seed from the resolved column count (handles
+                    // the "auto" sentinel correctly).
+                    pinchStartColumns = columns
                 }
                 guard let start = pinchStartColumns else { return }
                 let target: Int
