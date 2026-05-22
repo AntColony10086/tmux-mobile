@@ -204,36 +204,25 @@ struct DrawerListView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
             ZStack(alignment: .top) {
-                Group {
-                    if let popupTerminal = appState.popupTerminal {
-                        PopupTerminalView(terminal: popupTerminal)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    } else if case .browser(let id) = appState.activeKey {
-                        NavigationStack {
-                            BrowserSurfaceView(sessionId: id)
-                        }
-                        .background(Color(.systemBackground))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        TerminalHostsZStack(
-                            activationOrder: appState.activationOrder,
-                            warmTerminals: appState.warmTerminals,
-                            displayKey: displayKey,
-                            isPreviewing: false
-                        )
-                        .background(Color.black)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let popupTerminal = appState.popupTerminal {
+                    PopupTerminalView(terminal: popupTerminal)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if case .browser(let id) = appState.activeKey {
+                    NavigationStack {
+                        BrowserSurfaceView(sessionId: id)
                     }
+                    .background(Color(.systemBackground))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    TerminalHostsZStack(
+                        activationOrder: appState.activationOrder,
+                        warmTerminals: appState.warmTerminals,
+                        displayKey: displayKey,
+                        isPreviewing: false
+                    )
+                    .background(Color.black)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                // Match the tapped grid card's geometry so the active
-                // surface animates from the card slot to fullscreen on
-                // open (and back to the card slot on dismiss).
-                .matchedGeometryEffect(
-                    id: appState.activeKey ?? .tmux(-1),
-                    in: drawerNS,
-                    properties: .frame,
-                    isSource: appState.activeKey != nil
-                )
 
                 capsuleAndChrome
                     .offset(y: keyboard.height > 0 ? -120 : 0)

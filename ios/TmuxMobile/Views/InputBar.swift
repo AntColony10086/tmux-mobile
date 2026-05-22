@@ -40,11 +40,10 @@ final class KeyboardObserver: ObservableObject {
 
 /// Persistent docked input bar for the live terminal.
 ///
-/// Layout:
-///   - Horizontal scroll of user-configurable special keys (Esc, Tab, Ctrl,
-///     arrows, ⌃C, ⌃D, ⌃Z, etc.), sent as raw bytes to the active PTY.
-///   - Bottom row: [keyboard toggle] [Attach/Send]
-///     Typing goes directly to the PTY via SwiftTerm; no buffered text field.
+/// Single-row layout (spec § 4):
+///   [⌨ keyboard toggle] [horizontal scroll of special keys: Esc Tab
+///    Enter ⌫ Ctrl ← ↓ ↑ → ⌃A ⌃C ⌃D ⌃Z ...]
+/// Typing goes directly to the PTY via SwiftTerm; no buffered text field.
 struct InputBar: View {
     @Environment(AppState.self) private var appState
     @StateObject private var keyboardObserver = KeyboardObserver()
@@ -53,21 +52,28 @@ struct InputBar: View {
     var body: some View {
         VStack(spacing: 0) {
             Divider()
-            specialKeysRow
-            Divider()
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(spacing: 8) {
                 keyboardToggleButton
+                specialKeysScroll
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
             .background(Color(.systemBackground))
         }
-        // Extend the input bar's background past the bottom safe area
-        // (home indicator) so there's no dead-looking strip below it.
-        // Content stays above the safe area; only the colour bleeds down.
         .background(
             Color(.systemBackground).ignoresSafeArea(edges: .bottom)
         )
+    }
+
+    private var specialKeysScroll: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(appState.config.inputBarKeys) { key in
+                    specialKey(key)
+                }
+            }
+            .padding(.vertical, 2)
+        }
     }
 
     private var keyboardToggleButton: some View {
@@ -89,18 +95,6 @@ struct InputBar: View {
         .disabled(appState.targetTerminal == nil)
     }
 
-    private var specialKeysRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(appState.config.inputBarKeys) { key in
-                    specialKey(key)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-        }
-        .background(Color(.systemBackground))
-    }
 
     private func specialKey(_ key: CustomKey) -> some View {
         let armed = key.isCtrlModifier && appState.ctrlArmed

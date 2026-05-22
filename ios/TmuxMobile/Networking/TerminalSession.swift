@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import UIKit
 import Citadel
 import NIOCore
@@ -20,6 +21,7 @@ import NIOSSH
 /// so that one failing doesn't drag the other down — see the terminal-mode
 /// design doc for the rationale.
 @MainActor
+@Observable
 final class TerminalSession {
     let mode: TerminalMode
 

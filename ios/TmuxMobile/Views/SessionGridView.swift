@@ -16,8 +16,9 @@ struct SessionGridView: View {
     private var columns: Int {
         let v = appState.config.gridColumns
         if v >= 2 && v <= 6 { return v }
-        // Auto: iPad regular = 4, iPhone compact = 2
-        return sizeClass == .regular ? 4 : 2
+        // Auto default = 2 on both iPhone and iPad (user can pinch
+        // or open Settings to bump up).
+        return 2
     }
 
     private var entries: [DrawerEntry] {
@@ -37,20 +38,39 @@ struct SessionGridView: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: columns),
-                spacing: 0
-            ) {
-                ForEach(entries) { entry in
-                    SessionCard(entry: entry, namespace: namespace)
+        VStack(spacing: 0) {
+            // Header with settings button — re-added here because the
+            // old list-style listHeader was removed in P3.
+            HStack {
+                Spacer()
+                Button {
+                    Haptics.tap()
+                    appState.showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.title2)
+                        .foregroundStyle(.primary)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Settings")
+            }
+            .padding(.horizontal, 12)
+
+            ScrollView {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: columns),
+                    spacing: 0
+                ) {
+                    ForEach(entries) { entry in
+                        SessionCard(entry: entry, namespace: namespace)
+                            .overlay(hairlineDivider)
+                    }
+                    newTile
                         .overlay(hairlineDivider)
                 }
-                newTile
-                    .overlay(hairlineDivider)
             }
+            .gesture(pinchToResize)
         }
-        .gesture(pinchToResize)
         .background(Color(.systemBackground))
     }
 

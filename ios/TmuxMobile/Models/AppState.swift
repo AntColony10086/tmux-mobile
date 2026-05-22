@@ -520,7 +520,9 @@ final class AppState {
     @discardableResult
     func createBrowserSession(name: String, startingPath: String) -> UUID {
         let trimmed = startingPath.trimmingCharacters(in: .whitespaces)
-        let path = trimmed.isEmpty ? "~" : trimmed
+        // SFTP doesn't expand `~`; resolve here so the listing call
+        // gets an absolute path (otherwise Citadel throws Error 1).
+        let path = expandTilde(trimmed.isEmpty ? "~" : trimmed)
         let session = BrowserSession(
             id: UUID(),
             name: name.isEmpty ? defaultBrowserName(for: path) : name,
@@ -530,6 +532,18 @@ final class AppState {
         browserStates[session.id] = BrowserState(id: session.id, startingPath: path)
         addToRecentBrowserPaths(path)
         return session.id
+    }
+
+    /// Resolve a leading `~` (or `~/...`) into an absolute path using
+    /// the configured username — `/Users/<user>` on Mac servers,
+    /// caller can edit the result if the server isn't macOS.
+    private func expandTilde(_ path: String) -> String {
+        guard path == "~" || path.hasPrefix("~/") else { return path }
+        let user = config.username.trimmingCharacters(in: .whitespaces)
+        guard !user.isEmpty else { return "/" }
+        let home = "/Users/\(user)"
+        if path == "~" { return home }
+        return home + path.dropFirst(1)   // "~/foo" → "/Users/u/foo"
     }
 
     /// Remove a browser session and its live state.
