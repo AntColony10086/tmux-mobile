@@ -1,6 +1,29 @@
 import SwiftUI
 import UIKit
 
+enum VoiceLongPressCancellationPolicy {
+    static func shouldDismissWithoutCommit(ended: Bool, cancelled: Bool) -> Bool {
+        cancelled && !ended
+    }
+}
+
+enum TextEditorRequestPolicy {
+    static func shouldOpenTerminalEditor(for key: WarmKey) -> Bool {
+        !key.isBrowser
+    }
+}
+
+struct VoiceCommitTargetSnapshot: Equatable {
+    let key: WarmKey?
+    let isPopupArgument: Bool
+}
+
+enum VoiceCommitTargetSnapshotPolicy {
+    static func snapshot(currentKey: WarmKey?, isPopup: Bool) -> VoiceCommitTargetSnapshot {
+        VoiceCommitTargetSnapshot(key: currentKey, isPopupArgument: isPopup)
+    }
+}
+
 /// Left-edge push-to-talk voice + edit overlay (spec § 9). Two entry
 /// paths: (a) swipe-right-and-hold ≥ 200ms → voice; (b) swipe-right +
 /// immediate downward flick → empty edit field (no voice). Both end
@@ -20,6 +43,7 @@ struct VoicePushToTalkOverlay: View {
         case armed         // touch on edge, no commitment yet
         case engagedVoice  // held long enough; recognizer running
         case reviewing     // transcript editable before commit
+        case sending       // brief "paperplane fly-out" before dismissal
     }
 
     enum Zone {
@@ -31,6 +55,9 @@ struct VoicePushToTalkOverlay: View {
     @State private var armStartTime: Date? = nil
     @State private var currentZone: Zone = .middle
     @State private var editorText: String = ""
+    @State private var sendErrorMessage: String? = nil
+    @State private var commitTargetKey: WarmKey? = nil
+    @State private var commitIsPopupTarget: Bool? = nil
     @FocusState private var editorFocused: Bool
 
     /// Edge zone width — touches here arm the gesture.
@@ -43,26 +70,169 @@ struct VoicePushToTalkOverlay: View {
     var body: some View {
         ZStack {
             if phase != .dismissed {
-                // Translucent backdrop — terminal stays visible
-                Color.clear
+                // Very light scrim — terminal must stay legible behind it.
+                // ultraThinMaterial was too opaque (user couldn't read the
+                // session underneath). 20% black gives just enough contrast
+                // for the voice UI on top while keeping the terminal visible.
+                Color.black.opacity(0.20)
                     .ignoresSafeArea()
-                    .background(.ultraThinMaterial)
                     .transition(.opacity)
+                    // Tap-outside-to-dismiss while reviewing — mirrors the
+                    // Cancel button so the user can back out without
+                    // hunting for it. Only fires in .reviewing; tapping
+                    // the scrim during .engagedVoice / .sending is a no-op
+                    // (voice mode is finger-held; .sending is transient).
+                    .onTapGesture {
+                        guard phase == .reviewing else { return }
+                        editorFocused = false
+                        phase = .dismissed
+                        editorText = ""
+                        sendErrorMessage = nil
+                        clearCommitTarget()
+                        let h = UIImpactFeedbackGenerator(style: .soft)
+                        h.impactOccurred()
+                    }
 
                 Group {
-                    if phase == .reviewing {
+                    switch phase {
+                    case .reviewing:
                         reviewStateView
-                    } else {
+                    case .sending:
+                        sendingStateView
+                    default:
                         speakingStateView
                     }
                 }
                 .padding(.horizontal, 32)
             }
         }
+        // Force a full-screen frame even when phase == .dismissed so the
+        // .overlay's edge strip has real height; otherwise the ZStack
+        // collapses to 0x0 and the summon gesture has no hit area. The
+        // empty ZStack itself doesn't block underlying taps — only the
+        // edge strip (with its contentShape) intercepts hits.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.spring(response: 0.20, dampingFraction: 0.82),
                    value: phase != .dismissed)
         .animation(.spring(response: 0.18, dampingFraction: 0.78),
                    value: currentZone)
+        // Long-press-from-row → voice. SessionListView updates
+        // appState.voiceLongPress as the gesture progresses.
+        // Card ✎ button → open empty text editor (no voice).
+        .onChange(of: appState.textEditorRequest) { _, request in
+            guard let key = request else { return }
+            guard TextEditorRequestPolicy.shouldOpenTerminalEditor(for: key) else {
+                appState.textEditorRequest = nil
+                return
+            }
+            // Activate / select the target session (same as tapCard).
+            if appState.warmTerminals[key] == nil {
+                appState.tapCard(key)
+            } else {
+                appState.selectWarmCard(key)
+            }
+            captureCommitTarget()
+            editorText = ""
+            sendErrorMessage = nil
+            editorFocused = true
+            phase = .reviewing
+            // Clear the request so a subsequent tap re-triggers.
+            appState.textEditorRequest = nil
+        }
+        // Long-press-from-row → voice. SessionListView updates
+        // appState.voiceLongPress as the gesture progresses.
+        .onChange(of: appState.voiceLongPress?.id) { _, newId in
+            guard newId != nil, let lp = appState.voiceLongPress else { return }
+            anchor = lp.anchor
+            armStartTime = Date()
+            captureCommitTarget()
+            phase = .engagedVoice
+            currentZone = .middle
+            Task { @MainActor in
+                await speech.start(locale: appState.config.speechLocale)
+            }
+            let h = UIImpactFeedbackGenerator(style: .medium)
+            h.impactOccurred()
+        }
+        .onChange(of: appState.voiceLongPress?.location) { _, _ in
+            // Track finger drag while held: re-evaluate zone via the
+            // same delta logic as the edge-swipe path.
+            guard phase == .engagedVoice,
+                  let lp = appState.voiceLongPress,
+                  !lp.ended,
+                  !lp.cancelled else { return }
+            let dx = lp.location.x - lp.anchor.x
+            let dy = lp.location.y - lp.anchor.y
+            let leftward = -dx
+            let isHorizontallyDominant = abs(dx) > abs(dy) * 1.2
+            let new: Zone
+            if leftward > 40, isHorizontallyDominant {
+                new = .cancel
+            } else if dy < -120 {
+                new = .send
+            } else if dy > 120 {
+                new = .edit
+            } else {
+                new = .middle
+            }
+            if new != currentZone {
+                currentZone = new
+                let h = UIImpactFeedbackGenerator(style: .light)
+                h.impactOccurred()
+            }
+        }
+        .onChange(of: appState.voiceLongPress?.ended) { _, ended in
+            guard ended == true,
+                  phase == .engagedVoice,
+                  appState.voiceLongPress?.cancelled != true else { return }
+            speech.stop()
+            var t = Transaction(animation: nil)
+            t.disablesAnimations = true
+            switch currentZone {
+            case .send:
+                let text = speech.transcript
+                if text.isEmpty {
+                    withTransaction(t) { phase = .dismissed }
+                    clearCommitTarget()
+                    let h = UIImpactFeedbackGenerator(style: .soft)
+                    h.impactOccurred()
+                } else {
+                    Task { @MainActor in
+                        let result = await commitToActiveTerminal(text)
+                        if result.shouldClearComposedText {
+                            beginSendingThenDismiss()
+                        } else {
+                            showSendFailure(result, retaining: text)
+                        }
+                    }
+                }
+            case .middle, .edit:
+                editorText = speech.transcript
+                sendErrorMessage = nil
+                phase = .reviewing
+                editorFocused = true
+                let h = UIImpactFeedbackGenerator(style: .light)
+                h.impactOccurred()
+            case .cancel:
+                withTransaction(t) {
+                    phase = .dismissed
+                    editorText = ""
+                }
+                clearCommitTarget()
+                let h = UIImpactFeedbackGenerator(style: .soft)
+                h.impactOccurred()
+            }
+            currentZone = .middle
+        }
+        .onChange(of: appState.voiceLongPress?.cancelled) { _, cancelled in
+            guard let lp = appState.voiceLongPress,
+                  VoiceLongPressCancellationPolicy.shouldDismissWithoutCommit(
+                    ended: lp.ended,
+                    cancelled: cancelled == true
+                  )
+            else { return }
+            cancelCardVoiceLongPressIfNeeded()
+        }
         .overlay(alignment: .leading) {
             // Always-present left-edge strip catches the summon gesture
             edgeStrip
@@ -171,6 +341,34 @@ struct VoicePushToTalkOverlay: View {
         .background(Color.red.opacity(0.12))
     }
 
+    /// Animated "sending" feedback — paperplane lifts up + fades; the
+    /// transcript fades in below as a "this is what I sent" confirmation.
+    /// Lives in a `.sending` phase for ~0.55s before the overlay dismisses.
+    @ViewBuilder
+    private var sendingStateView: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "paperplane.fill")
+                .font(.system(size: 64, weight: .heavy))
+                .foregroundStyle(.tint)
+                .rotationEffect(.degrees(-30))
+                .modifier(SendingPlaneAnimation())
+            Text("已发送")
+                .font(.system(size: 28, weight: .bold))
+                .foregroundStyle(.primary)
+            if !speech.transcript.isEmpty {
+                Text(speech.transcript)
+                    .font(.system(size: 14, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .padding(.horizontal, 24)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(32)
+        .background(Color.green.opacity(0.18),
+                    in: RoundedRectangle(cornerRadius: 20))
+    }
+
     @ViewBuilder
     private var reviewStateView: some View {
         VStack(spacing: 12) {
@@ -181,10 +379,20 @@ struct VoicePushToTalkOverlay: View {
                 .padding()
                 .focused($editorFocused)
 
+            if let sendErrorMessage {
+                Text(sendErrorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+            }
+
             HStack {
                 Button("Cancel") {
                     phase = .dismissed
                     editorText = ""
+                    sendErrorMessage = nil
+                    clearCommitTarget()
                     let h = UIImpactFeedbackGenerator(style: .soft)
                     h.impactOccurred()
                 }
@@ -193,9 +401,23 @@ struct VoicePushToTalkOverlay: View {
                 Spacer()
 
                 Button("Send") {
-                    commitToActiveTerminal(editorText)
-                    phase = .dismissed
-                    editorText = ""
+                    let text = editorText
+                    editorFocused = false
+                    Task { @MainActor in
+                        let result = await commitToActiveTerminal(text)
+                        if result.shouldClearComposedText {
+                            var t = Transaction(animation: nil)
+                            t.disablesAnimations = true
+                            withTransaction(t) {
+                                phase = .dismissed
+                                editorText = ""
+                                sendErrorMessage = nil
+                            }
+                            clearCommitTarget()
+                        } else {
+                            showSendFailure(result, retaining: text)
+                        }
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(editorText.isEmpty)
@@ -205,19 +427,74 @@ struct VoicePushToTalkOverlay: View {
         .padding(.bottom, 16)
     }
 
-    /// Type each character of `text` into the active PTY at ~60 chars/sec.
-    /// No automatic trailing newline (per spec § 9 routing).
-    private func commitToActiveTerminal(_ text: String) {
-        guard let session = appState.targetTerminal else { return }
-        Task { @MainActor in
-            for char in text {
-                let bytes = Array(String(char).utf8)
-                session.write(ArraySlice(bytes))
-                try? await Task.sleep(for: .milliseconds(17))  // ~60 chars/sec
-            }
+    /// Send `text` into the active PTY and append a trailing newline so the
+    /// line is submitted without the
+    /// user needing to tap Enter. Applies to both the direct up-swipe
+    /// commit and the review-editor Send button (per user spec: voice
+    /// results — original or edited — auto-execute).
+    @discardableResult
+    private func commitToActiveTerminal(_ text: String) async -> SendResult {
+        let result = await appState.sendTextToTarget(
+            text,
+            submit: true,
+            targetKey: commitTargetKey,
+            isPopupTarget: commitIsPopupTarget
+        )
+        if result.shouldClearComposedText {
+            let h = UIImpactFeedbackGenerator(style: .heavy)
+            h.impactOccurred()  // .commit haptic
         }
-        let h = UIImpactFeedbackGenerator(style: .heavy)
-        h.impactOccurred()  // .commit haptic
+        return result
+    }
+
+    private func showSendFailure(_ result: SendResult, retaining text: String) {
+        editorText = text
+        sendErrorMessage = result.message
+        phase = .reviewing
+        editorFocused = true
+    }
+
+    private func beginSendingThenDismiss() {
+        var t = Transaction(animation: nil)
+        t.disablesAnimations = true
+        withTransaction(t) { phase = .sending }
+        clearCommitTarget()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(550))
+            var t2 = Transaction(animation: nil)
+            t2.disablesAnimations = true
+            withTransaction(t2) { phase = .dismissed }
+        }
+    }
+
+    private func cancelCardVoiceLongPressIfNeeded() {
+        guard phase == .engagedVoice else { return }
+        speech.stop()
+        var t = Transaction(animation: nil)
+        t.disablesAnimations = true
+        withTransaction(t) {
+            phase = .dismissed
+            editorText = ""
+            sendErrorMessage = nil
+        }
+        clearCommitTarget()
+        currentZone = .middle
+        anchor = nil
+        armStartTime = nil
+    }
+
+    private func captureCommitTarget() {
+        let snapshot = VoiceCommitTargetSnapshotPolicy.snapshot(
+            currentKey: appState.currentSendTargetKey,
+            isPopup: appState.currentSendTargetIsPopup
+        )
+        commitTargetKey = snapshot.key
+        commitIsPopupTarget = snapshot.isPopupArgument
+    }
+
+    private func clearCommitTarget() {
+        commitTargetKey = nil
+        commitIsPopupTarget = nil
     }
 
     @ViewBuilder
@@ -250,6 +527,7 @@ struct VoicePushToTalkOverlay: View {
             if anchor == nil {
                 anchor = value.startLocation
                 armStartTime = Date()
+                captureCommitTarget()
                 phase = .armed
             }
 
@@ -259,8 +537,9 @@ struct VoicePushToTalkOverlay: View {
             if phase == .armed,
                let startTime = armStartTime,
                Date().timeIntervalSince(startTime) < Self.voiceArmDelay,
-               dy > 60 {
+                dy > 60 {
                 editorText = ""
+                sendErrorMessage = nil
                 phase = .reviewing
                 editorFocused = true
                 let h = UIImpactFeedbackGenerator(style: .medium)
@@ -283,8 +562,8 @@ struct VoicePushToTalkOverlay: View {
         case .engagedVoice:
             updateZone(from: value)
 
-        case .reviewing:
-            break  // edge-drag ignored while review editor is open
+        case .reviewing, .sending:
+            break  // edge-drag ignored while review editor / send animation is on screen
         }
     }
 
@@ -296,46 +575,89 @@ struct VoicePushToTalkOverlay: View {
         switch phase {
         case .engagedVoice:
             speech.stop()
+            var t = Transaction(animation: nil)
+            t.disablesAnimations = true
             switch currentZone {
             case .send:
-                // Direct commit — no review. Transcript types to PTY immediately.
                 let text = speech.transcript
                 if !text.isEmpty {
-                    commitToActiveTerminal(text)
+                    Task { @MainActor in
+                        let result = await commitToActiveTerminal(text)
+                        if result.shouldClearComposedText {
+                            beginSendingThenDismiss()
+                        } else {
+                            showSendFailure(result, retaining: text)
+                        }
+                    }
+                    currentZone = .middle
+                    return
                 }
-                phase = .dismissed
-            case .edit, .middle:
-                // Open review with transcript pre-filled.
+                beginSendingThenDismiss()
+            case .edit:
                 editorText = speech.transcript
+                sendErrorMessage = nil
                 phase = .reviewing
                 editorFocused = true
                 let h = UIImpactFeedbackGenerator(style: .light)
                 h.impactOccurred()
+            case .middle:
+                if speech.transcript.isEmpty {
+                    withTransaction(t) { phase = .dismissed }
+                    clearCommitTarget()
+                    let h = UIImpactFeedbackGenerator(style: .soft)
+                    h.impactOccurred()
+                } else {
+                    editorText = speech.transcript
+                    sendErrorMessage = nil
+                    phase = .reviewing
+                    editorFocused = true
+                    let h = UIImpactFeedbackGenerator(style: .light)
+                    h.impactOccurred()
+                }
             case .cancel:
-                // Discard the transcript entirely.
-                phase = .dismissed
-                editorText = ""
+                withTransaction(t) {
+                    phase = .dismissed
+                    editorText = ""
+                }
+                clearCommitTarget()
                 let h = UIImpactFeedbackGenerator(style: .soft)
                 h.impactOccurred()
             }
-        default:
-            phase = .dismissed
+            default:
+                var td = Transaction(animation: nil)
+                td.disablesAnimations = true
+                withTransaction(td) { phase = .dismissed }
+                clearCommitTarget()
         }
         currentZone = .middle
     }
 
     private func updateZone(from value: DragGesture.Value) {
         let new: Zone
-        // Cancel zone: swiped back leftward past the original anchor.
-        if let anchor, value.location.x < anchor.x - 20 {
+        // Cancel requires a deliberate horizontally-dominant pull BACK
+        // toward / past the left anchor. A pure downswipe from the left
+        // edge would previously catch this rule (because location.x stays
+        // near the edge anchor, which is itself near x=0) and be
+        // misclassified as cancel — what the user actually wanted there
+        // was edit. New rule: only treat as cancel when |dx leftward| is
+        // both substantial and bigger than |dy|.
+        let dx = (anchor.map { value.location.x - $0.x }) ?? 0
+        let dy = (anchor.map { value.location.y - $0.y }) ?? 0
+        let leftward = -dx
+        let isHorizontallyDominant = abs(dx) > abs(dy) * 1.2
+        if leftward > 40, isHorizontallyDominant {
             new = .cancel
         } else {
-            let screenH = UIScreen.main.bounds.height
-            let topBand = screenH * 0.3
-            let bottomBand = screenH * 0.7
-            if value.location.y < topBand {
+            // Delta-from-anchor send/edit instead of absolute-y bands.
+            // Previously, send required reaching `screenH * 0.3` (~280pt
+            // from the top on iPhone 14 PM), so from a bottom-edge start
+            // the user had to drag ~600pt up — far too long. With
+            // delta-based zones, send fires as soon as the finger lifts
+            // 120pt from where it engaged.
+            let commitThreshold: CGFloat = 120
+            if dy < -commitThreshold {
                 new = .send
-            } else if value.location.y > bottomBand {
+            } else if dy > commitThreshold {
                 new = .edit
             } else {
                 new = .middle
@@ -346,5 +668,23 @@ struct VoicePushToTalkOverlay: View {
             let h = UIImpactFeedbackGenerator(style: .light)
             h.impactOccurred()
         }
+    }
+}
+
+/// Plays once when the sending state appears: paperplane slides upward
+/// and to the right while fading. Decoupled into a modifier so the view
+/// stays declarative.
+private struct SendingPlaneAnimation: ViewModifier {
+    @State private var lifted = false
+    func body(content: Content) -> some View {
+        content
+            .offset(x: lifted ? 40 : 0, y: lifted ? -60 : 0)
+            .opacity(lifted ? 0.0 : 1.0)
+            .scaleEffect(lifted ? 0.8 : 1.0)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.55)) {
+                    lifted = true
+                }
+            }
     }
 }

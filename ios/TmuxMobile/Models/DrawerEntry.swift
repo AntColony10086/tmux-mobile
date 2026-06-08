@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Unified DrawerEntry: either a tmux session (server-derived), a direct
 /// shell row (app-owned), or a remote file-browser session.
-/// All three render through the same card component.
+/// All three render through the same list surface.
 enum DrawerEntry: Identifiable, Hashable {
     case tmux(TmuxSession)
     case direct(DirectShell)
@@ -26,7 +26,7 @@ enum DrawerEntry: Identifiable, Hashable {
 
     var iconName: String {
         switch self {
-        case .tmux:    return "square.grid.2x2"
+        case .tmux:    return "terminal"
         case .direct:  return "chevron.right.square"
         case .browser: return "folder.fill"
         }

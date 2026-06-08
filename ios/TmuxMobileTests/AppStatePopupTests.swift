@@ -7,11 +7,7 @@ final class AppStatePopupTests: XCTestCase {
         try await super.setUp()
         await MainActor.run {
             let s = AppState.shared
-            s.directShells.removeAll()
-            s.warmTerminals.removeAll()
-            s.activeKey = nil
-            s.popupTerminal = nil
-            s.popupActiveForTmuxId = nil
+            s.resetRuntimeForTesting()
         }
     }
 
@@ -35,11 +31,14 @@ final class AppStatePopupTests: XCTestCase {
     func testCollapseToListClosesPopup() {
         let s = AppState.shared
         s.activeKey = .tmux(5)
+        s.drawerExpanded = true
         s.popupTerminal = makeFakePopupTerminal()
         s.popupActiveForTmuxId = 5
         s.collapseToList()
         XCTAssertNil(s.popupTerminal)
-        XCTAssertNil(s.activeKey)
+        XCTAssertNil(s.popupActiveForTmuxId)
+        XCTAssertEqual(s.activeKey, .tmux(5))
+        XCTAssertFalse(s.drawerExpanded)
     }
 
     func testEnterDifferentTmuxClosesPopup() {

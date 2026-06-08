@@ -94,10 +94,7 @@ final class AppStateLRUTests: XCTestCase {
 
     private func makeAppState() -> AppState {
         let s = AppState.shared
-        s.warmTerminals = [:]
-        s.lastEnteredAt = [:]
-        s.activeKey = nil
-        s.previousActiveKey = nil
+        s.resetRuntimeForTesting()
         return s
     }
 

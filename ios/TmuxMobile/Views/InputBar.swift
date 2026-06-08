@@ -22,7 +22,12 @@ final class KeyboardObserver: ObservableObject {
             .compactMap { note -> CGFloat? in
                 guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
                 else { return nil }
-                let screenHeight = UIScreen.main.bounds.height
+                let screenHeight = UIApplication.shared
+                    .connectedScenes
+                    .compactMap { ($0 as? UIWindowScene)?.windows.first(where: { $0.isKeyWindow }) }
+                    .first?
+                    .bounds
+                    .height ?? UIScreen.main.bounds.height
                 if frame.origin.y >= screenHeight - 1 { return 0 }
                 return frame.height
             }
@@ -59,6 +64,19 @@ struct InputBar: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(Color(.systemBackground))
+            if let notice = appState.visibleSendFailureNotice {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(notice.message)
+                        .font(.caption2)
+                        .lineLimit(1)
+                    Spacer()
+                }
+                .foregroundStyle(.red)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 4)
+            }
         }
         .background(
             Color(.systemBackground).ignoresSafeArea(edges: .bottom)
@@ -93,6 +111,13 @@ struct InputBar: View {
         }
         .accessibilityLabel(keyboardVisible ? "Hide keyboard" : "Show keyboard")
         .disabled(appState.targetTerminal == nil)
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.4)
+                .onEnded { _ in
+                    Haptics.tap()
+                    appState.textEditorRequest = appState.activeKey
+                }
+        )
     }
 
 
@@ -123,9 +148,20 @@ struct InputBar: View {
     }
 
     private func sendBytes(_ bytes: [UInt8]) {
-        guard let t = appState.targetTerminal, t.isReady else { return }
-        t.write(ArraySlice(bytes))
+        let targetKey = appState.currentSendTargetKey
+        let isPopupTarget = appState.currentSendTargetIsPopup
+        Task { @MainActor in
+            // The return value is intentionally not consumed here:
+            // `sendBytesToTarget` records success/failure into
+            // the per-target send-failure store, and this bar renders the
+            // current target's visible notice below the key row. Special keys
+            // have no composed text to retain locally.
+            await appState.sendBytesToTarget(
+                bytes,
+                targetKey: targetKey,
+                isPopupTarget: isPopupTarget
+            )
+        }
     }
 
 }
-

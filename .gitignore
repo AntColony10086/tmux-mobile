@@ -12,7 +12,12 @@ xcuserdata/
 *.xcuserstate
 DerivedData/
 build/
+ios/build/
 *.xcworkspace/
+*.xcarchive/
+*.dSYM/
+*.mobileprovision
+ExportOptions*.plist
 
 # iOS
 *.ipa
@@ -21,6 +26,16 @@ build/
 mac/.tmux-mobile/
 *.log
 *.tmp
+
+# Local environment / agent scratch
+.env
+.env.*
+!.env.example
+.claude/
+.omx/
+AGENTS.md
+docs/superpowers/plans/
+ios/docs/superpowers/plans/
 
 # Visual companion scratch
 .superpowers/

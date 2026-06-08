@@ -99,7 +99,7 @@ struct SettingsView: View {
             if u.isEmpty || h.isEmpty { return "Not configured" }
             return "\(u)@\(h)"
         case .display:
-            return "\(appState.config.gridColumns) columns"
+            return "List only"
         case .input:
             return appState.config.speechLocale
         case .shortcuts:

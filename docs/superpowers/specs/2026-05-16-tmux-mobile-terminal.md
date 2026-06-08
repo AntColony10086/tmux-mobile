@@ -59,7 +59,7 @@ down.
 ### SSH layer
 
 Citadel 0.9.2 already exposes the right primitives
-(`/Users/ant/apple/ios/.build/checkouts/Citadel/Sources/Citadel/TTY/Client/TTY.swift`):
+(`ios/.build/checkouts/Citadel/Sources/Citadel/TTY/Client/TTY.swift`):
 
 ```swift
 client.withPTY(

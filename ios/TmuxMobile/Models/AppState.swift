@@ -27,6 +27,28 @@ enum ConnectionState: Equatable {
     }
 }
 
+struct SendFailureNotice: Equatable, Identifiable {
+    let id = UUID()
+    let message: String
+    let targetKey: WarmKey?
+    let isPopupTarget: Bool
+
+    init(message: String, targetKey: WarmKey?, isPopupTarget: Bool = false) {
+        self.message = message
+        self.targetKey = targetKey
+        self.isPopupTarget = isPopupTarget
+    }
+
+    func matches(targetKey: WarmKey?, isPopupTarget: Bool) -> Bool {
+        self.targetKey == targetKey && self.isPopupTarget == isPopupTarget
+    }
+}
+
+private struct SendFailureTarget: Hashable, Sendable {
+    let key: WarmKey?
+    let isPopup: Bool
+}
+
 /// The central observable application state, shared via the SwiftUI environment.
 ///
 /// Owns the SSH polling client lifecycle (used to fetch the session list), the
@@ -36,6 +58,7 @@ enum ConnectionState: Equatable {
 @Observable
 final class AppState {
     static let shared = AppState()
+    static let fixedGridSnapshotRefreshMs = 2_500
 
     // MARK: - UI state
 
@@ -56,6 +79,17 @@ final class AppState {
     /// PTY (tmux-attached or direct shell). No automatic LRU eviction —
     /// the user explicitly controls activation via the drawer dot.
     var warmTerminals: [WarmKey: TerminalSession] = [:]
+
+    /// Legacy marker for sessions opened by the older grid refresh policy.
+    /// The current grid policy does not auto-warm terminals; reconciliation
+    /// only clears stale markers so older test/setup paths cannot keep policy
+    /// ownership around.
+    private var autoWarmedKeys: Set<WarmKey> = []
+
+    #if DEBUG
+    private var skipTerminalStartForTesting: Bool = false
+    private var suppressConfigSaveForTesting: Bool = false
+    #endif
 
     /// Most-recent prior `activeKey` for the ⇆ swap button (§ 7).
     /// Updated in `enter(_:)` whenever the active key changes.
@@ -79,6 +113,13 @@ final class AppState {
     /// Backward-compat alias for code that still reads `expandedSessionId`.
     var expandedSessionId: Int? { activeTerminalId }
 
+    /// Live-measured frame of the **active TerminalHostView's** bounds.
+    /// Updated by `TerminalHostView.sizeChanged` so terminal mirrors can
+    /// use the exact same dimensions when needed.
+    ///
+    /// `nil` until the first session has been opened in a given app run.
+    var measuredHostTerminalSize: CGSize? = nil
+
     /// The currently-displayed warm terminal, if any.
     var activeTerminal: TerminalSession? {
         guard let key = activeKey else { return nil }
@@ -92,6 +133,36 @@ final class AppState {
         popupTerminal ?? activeTerminal
     }
 
+    /// Send failures retained per input target. Any user-originated send path
+    /// records here instead of silently dropping bytes when the PTY is not
+    /// ready. Per-target storage prevents delayed async results from another
+    /// session/popup from hiding the currently visible failure.
+    private var sendFailureNotices: [SendFailureTarget: SendFailureNotice] = [:]
+
+    /// Backward-compatible single-notice view for tests and legacy call sites.
+    /// Prefer `visibleSendFailureNotice` for UI because it resolves the current
+    /// input target before displaying anything.
+    var sendFailureNotice: SendFailureNotice? {
+        get {
+            visibleSendFailureNotice ?? sendFailureNotices.values.first
+        }
+        set {
+            sendFailureNotices.removeAll()
+            if let newValue {
+                sendFailureNotices[
+                    SendFailureTarget(
+                        key: newValue.targetKey,
+                        isPopup: newValue.isPopupTarget
+                    )
+                ] = newValue
+            }
+        }
+    }
+
+    var visibleSendFailureNotice: SendFailureNotice? {
+        sendFailureNotices[currentSendFailureTarget]
+    }
+
     /// True iff the settings sheet is currently shown.
     var showSettings: Bool = false
 
@@ -102,24 +173,24 @@ final class AppState {
     /// `markCtrlAutoDisarmed()` to clear this back to false.
     var ctrlArmed: Bool = false
 
-    /// True while the active pane is believed to be in tmux copy-mode,
-    /// entered by the scrollback gesture. Persisted across gestures so
-    /// the gesture doesn't re-send `S-PageUp` (which jumps the viewport
-    /// half a page) every time the user starts a new swipe. Cleared when
-    /// composed input is sent or warm sessions are torn down. The
-    /// scrollback gesture also calls `refreshInScrollback()` at the start
-    /// of each gesture to catch out-of-band exits (user typed `q`, sent
-    /// keys via the special-keys row, external tmux command, etc.).
-    var inScrollback: Bool = false
-
     // MARK: - Connection / config
 
     var config: ConnectionConfig {
         didSet {
+            #if DEBUG
+            if !suppressConfigSaveForTesting {
+                config.save()
+            }
+            #else
             config.save()
+            #endif
             // evictIfNeeded is a no-op now (explicit activation, spec § 3);
             // call retained in case LRU is ever restored.
             evictIfNeeded()
+            reconcileGridRefreshPolicy()
+            if oldValue.listRefreshMs != config.listRefreshMs {
+                restartSessionListPollingIfNeeded()
+            }
         }
     }
     /// Live connection state for the polling client.
@@ -136,6 +207,10 @@ final class AppState {
             default:
                 break
             }
+            if !connection.isOnline {
+                reconcileGridRefreshPolicy()
+            }
+            syncSessionListPolling()
         }
     }
     /// Current backoff for reconnect attempts, in seconds. Capped at 30.
@@ -166,21 +241,25 @@ final class AppState {
     /// auto-close paths. Nil iff popupTerminal is nil.
     var popupActiveForTmuxId: Int? = nil
 
-    /// Card-menu rename target. DrawerListView observes and presents the
-    /// rename sheet. Spec § 8 (grid card ⋯ menu).
+    /// Row-menu rename target. DrawerListView observes and presents the
+    /// rename sheet.
     var pendingRename: DrawerEntry? = nil
 
-    /// Card-menu delete-confirm target. DrawerListView observes and
-    /// presents the kill alert. Spec § 8.
+    /// Row-menu delete-confirm target. DrawerListView observes and
+    /// presents the kill alert.
     var pendingKill: DrawerEntry? = nil
 
     /// Drives the "新建" confirmation dialog. Hoisted from DrawerListView
-    /// so SessionGridView can trigger it without passing closures. Spec § 8.
+    /// so the home list can trigger it without passing closures.
     var showCreateTypeDialog: Bool = false
+    var showNewTmuxSheet: Bool = false
+    var showNewDirectShellSheet: Bool = false
+    var showNewBrowserSheet: Bool = false
 
     // MARK: - Tasks
 
     private var reconnectTask: Task<Void, Never>?
+    private var sessionListRefreshTask: Task<Void, Never>?
     private var started = false
 
     private let client: SSHTmuxClient
@@ -189,8 +268,13 @@ final class AppState {
 
     let transfers: TransferManager
 
-    /// Last polled snapshot text per tmux session id (for grid thumbnails).
+    /// Legacy last polled snapshot text per tmux session id.
     var lastPreview: [Int: String] = [:]
+
+    /// Last successful snapshot poll time per tmux id. Kept in AppState
+    /// so pure planning can be tested and so the schedule survives a
+    /// no-op refresh reconciliation.
+    var lastPreviewPolledAt: [Int: Date] = [:]
 
     /// Backing store for the preview poller (nil until first access).
     /// `lazy` is incompatible with `@Observable`; use explicit optional + accessor.
@@ -201,7 +285,9 @@ final class AppState {
         if let existing = _previewPoller { return existing }
         let p = TmuxPreviewPoller(client: client)
         p.onPreview = { [weak self] sid, text in
+            guard self?.shouldAcceptPreviewPollResult(sessionId: sid) == true else { return }
             self?.lastPreview[sid] = text
+            self?.lastPreviewPolledAt[sid] = Date()
         }
         _previewPoller = p
         return p
@@ -229,35 +315,297 @@ final class AppState {
     }
 
     /// Query tmux for the actual copy-mode state of the active session and
-    /// sync `inScrollback` to it. Called by the scrollback gesture at the
-    /// start of each drag so a stale flag (from out-of-band copy-mode
-    /// exits) gets corrected before the loop starts sending scroll keys.
-    /// Silent on failure — the cached flag stays as-is.
+    /// sync `session.inScrollback` to it. Called by the scrollback gesture
+    /// to recover from out-of-band exits (user typed `q`, sent keys via the
+    /// special-keys row, external tmux command). Silent on failure.
     func refreshInScrollback() async {
-        guard let id = activeTerminalId else { return }
+        guard let id = activeTerminalId, let session = activeTerminal else { return }
         guard let actually = try? await client.paneInMode(forId: id) else { return }
-        if inScrollback != actually {
-            inScrollback = actually
+        if session.inScrollback != actually {
+            session.inScrollback = actually
+            if !actually { session.scrollbackLines = 0 }
         }
     }
 
-    /// Refresh the preview poller's session list. Called when:
-    ///   - The home grid appears (activeKey transitions to nil).
-    ///   - Sessions list changes.
-    /// Pauses (stops the poller) when activeKey is non-nil. Polls
-    /// ALL tmux sessions in the grid (warm + cold) so every card has
-    /// an up-to-date thumbnail — no special-case for warm.
-    func refreshPreviewPolling() {
-        if activeKey != nil {
-            previewPoller.stop()
-            return
+    @discardableResult
+    func scrollCurrentTmuxTargetBy(lines: CGFloat) async -> Bool {
+        guard let session = targetTerminal, session.tmuxSessionId != nil else { return false }
+
+        let targetKey = currentSendTargetKey
+        let isPopupTarget = currentSendTargetIsPopup
+        let plan = TmuxScrollbackPlanner.plan(
+            lines: lines,
+            inScrollback: session.inScrollback,
+            scrollbackLines: session.scrollbackLines
+        )
+        guard !plan.commands.isEmpty else { return false }
+
+        var currentInScrollback = session.inScrollback
+        var currentScrollbackLines = session.scrollbackLines
+        for command in plan.commands {
+            let result: SendResult
+            switch command {
+            case .enter:
+                result = await session.sendEnterScrollback()
+            case .lineUp:
+                result = await session.sendScrollLineUp()
+            case .lineDown:
+                result = await session.sendScrollLineDown()
+            case .exit:
+                result = await session.sendExitScrollback()
+            }
+
+            reportSendResult(
+                result,
+                targetKey: targetKey,
+                isPopupTarget: isPopupTarget
+            )
+            guard result.shouldClearComposedText else { return false }
+
+            switch command {
+            case .enter:
+                currentInScrollback = true
+                currentScrollbackLines = TmuxScrollbackPlanner.enterSeedLines
+            case .lineUp:
+                currentInScrollback = true
+                currentScrollbackLines = min(
+                    TmuxScrollbackPlanner.maxScrollback,
+                    currentScrollbackLines + 1
+                )
+            case .lineDown:
+                currentScrollbackLines = max(0, currentScrollbackLines - 1)
+            case .exit:
+                currentInScrollback = false
+                currentScrollbackLines = 0
+            }
+
+            session.inScrollback = currentInScrollback
+            session.scrollbackLines = currentScrollbackLines
         }
-        let allTmuxIds = sessions.map { $0.id }
-        if allTmuxIds.isEmpty {
+
+        return true
+    }
+
+    var currentSendTargetKey: WarmKey? {
+        if popupTerminal != nil {
+            return popupActiveForTmuxId.map(WarmKey.tmux) ?? activeKey
+        }
+        return activeKey
+    }
+
+    var currentSendTargetIsPopup: Bool {
+        popupTerminal != nil
+    }
+
+    private var currentSendFailureTarget: SendFailureTarget {
+        SendFailureTarget(key: currentSendTargetKey, isPopup: currentSendTargetIsPopup)
+    }
+
+    private func sendFailureTarget(targetKey: WarmKey?, isPopupTarget: Bool?) -> SendFailureTarget {
+        let hasExplicitPopup = isPopupTarget != nil
+        let hasExplicitKey = targetKey != nil
+        let key = (hasExplicitPopup || hasExplicitKey) ? targetKey : currentSendTargetKey
+        let popup = isPopupTarget ?? (hasExplicitKey ? false : currentSendTargetIsPopup)
+        return SendFailureTarget(key: key, isPopup: popup)
+    }
+
+    private func resolveSendTarget(targetKey: WarmKey?,
+                                   isPopupTarget: Bool?) -> (
+        key: WarmKey?,
+        isPopup: Bool,
+        terminal: TerminalSession?,
+        isExplicit: Bool
+    ) {
+        let hasExplicitPopup = isPopupTarget != nil
+        let hasExplicitKey = targetKey != nil
+        let isExplicit = hasExplicitPopup || hasExplicitKey
+        let key = isExplicit ? targetKey : currentSendTargetKey
+        let isPopup = isPopupTarget ?? (hasExplicitKey ? false : currentSendTargetIsPopup)
+        let terminal: TerminalSession?
+        if isPopup {
+            if let key {
+                let boundPopupKey = popupActiveForTmuxId.map(WarmKey.tmux)
+                if boundPopupKey == key || (boundPopupKey == nil && activeKey == key) {
+                    terminal = popupTerminal
+                } else {
+                    terminal = nil
+                }
+            } else if isExplicit {
+                terminal = nil
+            } else {
+                terminal = popupTerminal
+            }
+        } else if let key {
+            terminal = warmTerminals[key]
+        } else {
+            terminal = nil
+        }
+        return (key, isPopup, terminal, isExplicit)
+    }
+
+    private func clearSendFailureNotices(for key: WarmKey) {
+        sendFailureNotices.removeValue(forKey: SendFailureTarget(key: key, isPopup: false))
+        sendFailureNotices.removeValue(forKey: SendFailureTarget(key: key, isPopup: true))
+    }
+
+    private func shouldRecordMissingTargetFailure(key: WarmKey?,
+                                                  isPopup: Bool,
+                                                  isExplicit: Bool) -> Bool {
+        if !isExplicit { return true }
+        return SendFailureTarget(key: key, isPopup: isPopup) == currentSendFailureTarget
+    }
+
+    func reportSendResult(_ result: SendResult,
+                          targetKey: WarmKey? = nil,
+                          isPopupTarget: Bool? = nil) {
+        let target = sendFailureTarget(targetKey: targetKey, isPopupTarget: isPopupTarget)
+        if result.shouldClearComposedText {
+            sendFailureNotices.removeValue(forKey: target)
+            if target.key != nil, target == currentSendFailureTarget {
+                sendFailureNotices.removeValue(forKey: SendFailureTarget(key: nil, isPopup: target.isPopup))
+            }
+        } else {
+            sendFailureNotices[target] = SendFailureNotice(
+                message: result.message ?? "Send failed",
+                targetKey: target.key,
+                isPopupTarget: target.isPopup
+            )
+        }
+    }
+
+    @discardableResult
+    func sendBytesToTarget(_ bytes: [UInt8],
+                           targetKey: WarmKey? = nil,
+                           isPopupTarget: Bool? = nil) async -> SendResult {
+        let resolved = resolveSendTarget(targetKey: targetKey, isPopupTarget: isPopupTarget)
+        guard let terminal = resolved.terminal else {
+            let result = SendResult.notReady(
+                resolved.isExplicit ? "Target terminal is not ready" : "No active terminal"
+            )
+            if shouldRecordMissingTargetFailure(
+                key: resolved.key,
+                isPopup: resolved.isPopup,
+                isExplicit: resolved.isExplicit
+            ) {
+                reportSendResult(result, targetKey: resolved.key, isPopupTarget: resolved.isPopup)
+            } else {
+                sendFailureNotices.removeValue(
+                    forKey: SendFailureTarget(key: resolved.key, isPopup: resolved.isPopup)
+                )
+            }
+            return result
+        }
+        let result = await terminal.writeUserInput(ArraySlice(bytes))
+        reportSendResult(result, targetKey: resolved.key, isPopupTarget: resolved.isPopup)
+        return result
+    }
+
+    @discardableResult
+    func sendTextToTarget(_ text: String,
+                          submit: Bool = true,
+                          targetKey: WarmKey? = nil,
+                          isPopupTarget: Bool? = nil) async -> SendResult {
+        let resolved = resolveSendTarget(targetKey: targetKey, isPopupTarget: isPopupTarget)
+        guard let terminal = resolved.terminal else {
+            let result = SendResult.notReady(
+                resolved.isExplicit ? "Target terminal is not ready" : "No active terminal"
+            )
+            if shouldRecordMissingTargetFailure(
+                key: resolved.key,
+                isPopup: resolved.isPopup,
+                isExplicit: resolved.isExplicit
+            ) {
+                reportSendResult(result, targetKey: resolved.key, isPopupTarget: resolved.isPopup)
+            } else {
+                sendFailureNotices.removeValue(
+                    forKey: SendFailureTarget(key: resolved.key, isPopup: resolved.isPopup)
+                )
+            }
+            return result
+        }
+        var bytes = Array(text.utf8)
+        if submit {
+            // CR (0x0D) matches the InputBar Enter key and real keyboard
+            // submit behavior for terminal apps.
+            bytes.append(0x0D)
+        }
+        let result = await terminal.writeUserInput(ArraySlice(bytes))
+        reportSendResult(result, targetKey: resolved.key, isPopupTarget: resolved.isPopup)
+        return result
+    }
+
+    /// Grid thumbnails were removed from the home surface. Keep the pure
+    /// helper as an inert compatibility shim for existing tests/call sites.
+    func gridRefreshPlan(now: Date = Date()) -> GridRefreshPlan {
+        return GridRefreshPlan(
+            liveTmuxSessionIds: [],
+            snapshotIntervalsMs: [:],
+            dueSnapshotTmuxSessionIds: []
+        )
+    }
+
+    /// Live-preview keys for the retired grid render pass. Always empty so
+    /// the list home does not mount or refresh terminal previews.
+    func liveGridPreviewKeys(now: Date = Date()) -> Set<WarmKey> {
+        []
+    }
+
+    /// Legacy fingerprint retained for tests/call sites. The list home does
+    /// not mount terminal previews.
+    func gridLivePreviewPolicyFingerprint(now: Date = Date()) -> Int {
+        let liveKeys = liveGridPreviewKeys(now: now)
+        var hasher = Hasher()
+        hasher.combine(config.homeLayout)
+        hasher.combine(drawerExpanded)
+        hasher.combine(activeKey?.encodedString ?? "")
+        hasher.combine(previousActiveKey?.encodedString ?? "")
+        hasher.combine(config.effectiveGridMirrorRefreshMs)
+        for entry in sessions.map({ WarmKey.tmux($0.id) }) +
+                     directShells.map({ WarmKey.direct($0.id) }) {
+            hasher.combine(entry.encodedString)
+            hasher.combine(warmTerminals[entry] != nil)
+            hasher.combine(liveKeys.contains(entry))
+        }
+        return hasher.finalize()
+    }
+
+    /// Snapshot polling intervals for retired tmux previews. Always empty
+    /// so the preview poller stops while the user stays on the list.
+    func gridSnapshotIntervalsForPolling(now: Date = Date()) -> [Int: Int] {
+        [:]
+    }
+
+    /// Refresh the preview poller's session schedule. Called whenever
+    /// sessions or layout visibility changes. Snapshot polling is fixed for
+    /// all visible tmux cards and independent of user-warmed live mirrors.
+    func refreshPreviewPolling() {
+        let intervals = gridSnapshotIntervalsForPolling()
+        if intervals.isEmpty {
             previewPoller.stop()
         } else {
-            previewPoller.start(sessionIds: allTmuxIds)
+            previewPoller.start(intervalsMs: intervals)
         }
+    }
+
+    func shouldAcceptPreviewPollResult(sessionId: Int, now: Date = Date()) -> Bool {
+        false
+    }
+
+    func reconcileGridRefreshPolicy(pruneVanishedTmux: Bool = false) {
+        let freshKeys = Set(sessions.map { WarmKey.tmux($0.id) })
+        if pruneVanishedTmux {
+            for key in Array(warmTerminals.keys) {
+                if case .tmux = key, !freshKeys.contains(key) {
+                    removeWarmSession(key, closeSession: true, reconcileAfter: false)
+                }
+            }
+            lastPreview = lastPreview.filter { sid, _ in freshKeys.contains(.tmux(sid)) }
+            lastPreviewPolledAt = lastPreviewPolledAt.filter { sid, _ in freshKeys.contains(.tmux(sid)) }
+        }
+        autoWarmedKeys = autoWarmedKeys.filter { warmTerminals[$0] != nil }
+        autoWarmedKeys.removeAll()
+
+        refreshPreviewPolling()
     }
 
     private init() {
@@ -361,9 +709,11 @@ final class AppState {
     func disconnect() async {
         reconnectTask?.cancel()
         reconnectTask = nil
+        stopSessionListPolling()
         tearDownAllWarm()
         await client.disconnect()
         connection = .disconnected
+        reconcileGridRefreshPolicy()
     }
 
     /// Test the connection: try once and report success/failure but do NOT keep polling.
@@ -395,54 +745,103 @@ final class AppState {
 
     // MARK: - Polling: session list
 
+    static func shouldRunSessionListPolling(connection: ConnectionState, drawerExpanded: Bool) -> Bool {
+        connection.isOnline && !drawerExpanded
+    }
+
+    static func shouldPollSessionListImmediately(
+        oldDrawerExpanded: Bool,
+        newDrawerExpanded: Bool
+    ) -> Bool {
+        oldDrawerExpanded && !newDrawerExpanded
+    }
+
     /// Pull the live session list from the Mac via `tmux ls` (no daemon).
     /// Cheap enough to call on demand: pull-to-refresh, app foreground, etc.
     func refreshList() async {
         await pollListOnce()
     }
 
+    private func syncSessionListPolling(pollImmediately: Bool = false) {
+        #if DEBUG
+        if skipTerminalStartForTesting {
+            stopSessionListPolling()
+            return
+        }
+        #endif
+
+        guard Self.shouldRunSessionListPolling(
+            connection: connection,
+            drawerExpanded: drawerExpanded
+        ) else {
+            stopSessionListPolling()
+            return
+        }
+        startSessionListPolling(pollImmediately: pollImmediately)
+    }
+
+    private func startSessionListPolling(pollImmediately: Bool = false) {
+        guard sessionListRefreshTask == nil else { return }
+        sessionListRefreshTask = Task { [weak self] in
+            var shouldPollImmediately = pollImmediately
+            while !Task.isCancelled {
+                guard let self else { return }
+                if shouldPollImmediately {
+                    shouldPollImmediately = false
+                } else {
+                    let interval = self.sessionListPollingIntervalMs()
+                    try? await Task.sleep(for: .milliseconds(interval))
+                    guard !Task.isCancelled else { return }
+                }
+                guard Self.shouldRunSessionListPolling(
+                    connection: self.connection,
+                    drawerExpanded: self.drawerExpanded
+                ) else {
+                    self.sessionListRefreshTask = nil
+                    return
+                }
+                await self.pollListOnce()
+            }
+        }
+    }
+
+    private func stopSessionListPolling() {
+        sessionListRefreshTask?.cancel()
+        sessionListRefreshTask = nil
+    }
+
+    private func restartSessionListPollingIfNeeded() {
+        guard sessionListRefreshTask != nil else { return }
+        stopSessionListPolling()
+        syncSessionListPolling()
+    }
+
+    private func sessionListPollingIntervalMs() -> Int {
+        SessionListPollingPolicy.nextIntervalMs(config: config)
+    }
+
     private func pollListOnce() async {
         do {
             let fresh = try await client.listSessions()
-            if self.sessions != fresh {
+            if SessionListPollingPolicy.didChange(previous: self.sessions, next: fresh) {
                 self.sessions = fresh
                 await StateCache.shared.saveSessions(fresh)
-                refreshPreviewPolling()
-                autoWarmAllSessions(fresh)
             }
+            cleanCardOrder()
             if !connection.isOnline {
                 connection = .connected
                 reconnectBackoff = 5
             }
+            reconcileGridRefreshPolicy(pruneVanishedTmux: true)
         } catch {
             await handleClientError(error)
         }
     }
 
-    /// Per user request: every tmux session in the list gets a live
-    /// SSH PTY attached automatically so each grid card stays
-    /// real-time and tap-to-enter is instant. Already-warm sessions
-    /// are skipped (idempotent). Tmux sessions that vanished from the
-    /// fresh list have their warm sessions torn down.
-    private func autoWarmAllSessions(_ fresh: [TmuxSession]) {
-        let freshKeys = Set(fresh.map { WarmKey.tmux($0.id) })
-        // Warm new sessions
-        for s in fresh {
-            let key = WarmKey.tmux(s.id)
-            if warmTerminals[key] == nil {
-                activate(key)
-            }
-        }
-        // Tear down sessions no longer present
-        for key in Array(warmTerminals.keys) {
-            if case .tmux = key, !freshKeys.contains(key) {
-                deactivate(key)
-            }
-        }
-    }
-
     private func handleClientError(_ error: Error) async {
         connection = .error(error.localizedDescription)
+        stopSessionListPolling()
+        reconcileGridRefreshPolicy()
         await client.disconnect()
         scheduleReconnect()
     }
@@ -469,7 +868,7 @@ final class AppState {
     func killSession(id: Int) async -> String? {
         do {
             try await client.killSession(id: id)
-            closeWarm(id)
+            removeKilledTmuxSessionLocally(id: id)
             await pollListOnce()
             return nil
         } catch {
@@ -499,10 +898,50 @@ final class AppState {
     /// shell connects.
     @discardableResult
     func createDirectShell(name: String, cwd: String?) -> UUID {
-        let shell = DirectShell(id: UUID(), name: name, initialCwd: cwd)
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedName = trimmedName.isEmpty
+            ? Self.defaultDirectShellName(existingNames: directShells.map(\.name))
+            : trimmedName
+        let shell = DirectShell(id: UUID(), name: resolvedName, initialCwd: cwd)
         directShells.append(shell)
         activate(.direct(shell.id))
         return shell.id
+    }
+
+    /// Create a direct SSH terminal with an automatic drawer label.
+    /// Used by the main "新建 SSH 直连终端" action so the user can create
+    /// and enter a shell without stopping at a naming form.
+    @discardableResult
+    func createDirectShell(cwd: String?) -> UUID {
+        createDirectShell(name: "", cwd: cwd)
+    }
+
+    /// Create a direct SSH terminal and immediately enter its foreground
+    /// drawer, avoiding the previous create-then-find/tap flow.
+    @discardableResult
+    func createAndEnterDirectShell(name: String, cwd: String?) -> UUID {
+        let id = createDirectShell(name: name, cwd: cwd)
+        enter(.direct(id))
+        drawerExpanded = true
+        return id
+    }
+
+    /// Create and enter a direct SSH terminal using an automatic name.
+    @discardableResult
+    func createAndEnterDirectShell(cwd: String?) -> UUID {
+        let id = createDirectShell(cwd: cwd)
+        enter(.direct(id))
+        drawerExpanded = true
+        return id
+    }
+
+    static func defaultDirectShellName(existingNames: [String]) -> String {
+        let used = Set(existingNames)
+        var index = 1
+        while used.contains("ssh-\(index)") {
+            index += 1
+        }
+        return "ssh-\(index)"
     }
 
     /// Remove a direct-shell row from the drawer. If it's currently
@@ -511,6 +950,7 @@ final class AppState {
     func removeDirectShell(id: UUID) {
         deactivate(.direct(id))
         directShells.removeAll { $0.id == id }
+        cleanCardOrder()
     }
 
     // MARK: - Browser session CRUD
@@ -548,13 +988,19 @@ final class AppState {
 
     /// Remove a browser session and its live state.
     func removeBrowserSession(id: UUID) {
+        let key = WarmKey.browser(id)
+        clearSendFailureNotices(for: key)
+        clearPendingInputRequests(for: key)
         browserSessions.removeAll { $0.id == id }
         browserStates.removeValue(forKey: id)
-        let key = WarmKey.browser(id)
         warmTerminals.removeValue(forKey: key)
-        if activeKey == key { activeKey = nil }
+        if activeKey == key {
+            activeKey = nil
+            drawerExpanded = false
+        }
         if previousActiveKey == key { previousActiveKey = nil }
         lastEnteredAt.removeValue(forKey: key)
+        cleanCardOrder()
     }
 
     private func defaultBrowserName(for path: String) -> String {
@@ -592,15 +1038,19 @@ final class AppState {
         session.onClose = { [weak self] _ in
             self?.closePopup()
         }
-        popupTerminal = session
         popupActiveForTmuxId = tmuxId
+        popupTerminal = session
     }
 
     /// Tear down the popup. Idempotent.
     func closePopup() {
+        let closingTargetKey = popupActiveForTmuxId.map(WarmKey.tmux) ?? activeKey
         popupTerminal?.close()
         popupTerminal = nil
         popupActiveForTmuxId = nil
+        sendFailureNotices.removeValue(
+            forKey: SendFailureTarget(key: closingTargetKey, isPopup: true)
+        )
     }
 
     // MARK: - App lifecycle
@@ -620,6 +1070,7 @@ final class AppState {
     }
 
     private func didEnterBackground() async {
+        stopSessionListPolling()
         // Keep warm sessions alive. iOS will eventually close their TCP
         // sockets while suspended; when that happens, each TerminalSession
         // fires its onClose handler and cleans itself out of warmTerminals.
@@ -631,6 +1082,7 @@ final class AppState {
     private func willEnterForeground() async {
         if case .connected = connection {
             await refreshList()
+            syncSessionListPolling()
         } else {
             await connect()
         }
@@ -638,13 +1090,25 @@ final class AppState {
 
     // MARK: - Terminal lifecycle (warm pool)
 
+    private func configureTerminalLifecycle(_ session: TerminalSession, for key: WarmKey) {
+        session.onClose = { [weak self, weak session] _ in
+            guard let self, let session else { return }
+            self.removeClosedWarmSession(session, fallbackKey: key)
+        }
+    }
+
+    private func removeClosedWarmSession(_ terminal: TerminalSession, fallbackKey: WarmKey) {
+        let key = warmTerminals.first { $0.value === terminal }?.key ?? fallbackKey
+        removeWarmSession(key, closeSession: false, reconcileAfter: true)
+    }
+
     /// Legacy: bring a tmux session to the foreground (auto-warming if
     /// needed). Phase 3.2 deprecates this in favour of activate/enter.
     func expandSession(_ sessionId: Int) {
         let key = WarmKey.tmux(sessionId)
         if activeKey == key { return }
         if warmTerminals[key] != nil {
-            activeKey = key
+            selectWarmKey(key)
             return
         }
         let session = TerminalSession(
@@ -653,21 +1117,10 @@ final class AppState {
             password: currentPassword()
         )
         session.tmuxClient = client   // needed by fetchOlderHistory (spec § 2)
-        session.onClose = { [weak self] _ in
-            guard let self else { return }
-            self.warmTerminals.removeValue(forKey: key)
-            self.activationOrder.removeAll { $0 == key }
-            if self.activeKey == key {
-                self.activeKey = nil
-            }
-            if self.previousActiveKey == key {
-                self.previousActiveKey = nil
-            }
-            self.lastEnteredAt.removeValue(forKey: key)
-        }
+        configureTerminalLifecycle(session, for: key)
         warmTerminals[key] = session
         activationOrder.append(key)
-        activeKey = key
+        selectWarmKey(key)
         evictIfNeeded()
     }
 
@@ -698,35 +1151,64 @@ final class AppState {
         if case .tmuxAttach = mode {
             session.tmuxClient = client   // needed by fetchOlderHistory (spec § 2)
         }
-        session.onClose = { [weak self] _ in
-            guard let self else { return }
-            self.warmTerminals.removeValue(forKey: key)
-            self.activationOrder.removeAll { $0 == key }
-            if let tmuxId = key.tmuxSessionId, self.popupActiveForTmuxId == tmuxId {
-                self.closePopup()
-            }
-            if self.activeKey == key {
-                self.activeKey = nil
-            }
-            if self.previousActiveKey == key {
-                self.previousActiveKey = nil
-            }
-            self.lastEnteredAt.removeValue(forKey: key)
-        }
+        configureTerminalLifecycle(session, for: key)
         warmTerminals[key] = session
         activationOrder.append(key)
+
+        // Kick off the PTY immediately with a sensible default geometry.
+        // When TerminalHostView later lays out at its real bounds,
+        // sizeChanged sends a WINDOW_CHANGE that re-flows tmux to the
+        // actual size.
+        #if DEBUG
+        guard !skipTerminalStartForTesting else { return }
+        #endif
+        let defaultSize = Self.defaultTerminalGridSize()
+        session.start(cols: defaultSize.cols, rows: defaultSize.rows)
+    }
+
+    /// Approximate cols × rows for a Menlo-13 terminal at the **actual
+    /// session display area** (screen minus safe areas minus InputBar
+    /// allowance). Cell metrics are font-derived constants.
+    private static func defaultTerminalGridSize() -> (cols: Int, rows: Int) {
+        let window = UIApplication.shared
+            .connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.windows.first(where: { $0.isKeyWindow }) }
+            .first
+        let bounds = window?.bounds ?? UIScreen.main.bounds
+        let safeTop = window?.safeAreaInsets.top ?? 47
+        let safeBottom = window?.safeAreaInsets.bottom ?? 34
+        let inputBarHeight: CGFloat = 50
+        let widthPt = bounds.width
+        let heightPt = bounds.height - safeTop - safeBottom - inputBarHeight
+        let cellWidth: CGFloat = 8.0
+        let cellHeight: CGFloat = 17.0
+        return (cols: max(20, Int(widthPt / cellWidth)),
+                rows: max(5,  Int(heightPt / cellHeight)))
     }
 
     /// Bring an already-activated key to the foreground. If not activated,
     /// no-op (UI is expected to gate this — a tap on an unactivated row
     /// shows the "activate first" hint).
     func enter(_ key: WarmKey) {
+        selectWarmKey(key)
+    }
+
+    /// Select an already-live session without opening the drawer. This is the
+    /// single bookkeeping path for list taps, long-press voice entry,
+    /// editor requests, and legacy foreground selection.
+    @discardableResult
+    func selectWarmCard(_ key: WarmKey) -> Bool {
+        selectWarmKey(key)
+    }
+
+    @discardableResult
+    private func selectWarmKey(_ key: WarmKey) -> Bool {
         let isWarm: Bool
         switch key {
         case .browser(let id): isWarm = browserStates[id] != nil
         default:               isWarm = warmTerminals[key] != nil
         }
-        guard isWarm else { return }
+        guard isWarm else { return false }
         // Auto-close popup if we're switching away from its tmux host.
         if let tmuxId = popupActiveForTmuxId, key.tmuxSessionId != tmuxId {
             closePopup()
@@ -735,27 +1217,210 @@ final class AppState {
             previousActiveKey = current
         }
         activeKey = key
+        autoWarmedKeys.remove(key)
         lastEnteredAt[key] = Date()
-        refreshPreviewPolling()
+        reconcileGridRefreshPolicy()
+        return true
     }
 
-    /// Tap-on-card flow (§ 8): activate-with-evict + enter. If the key is
-    /// already warm, just enter. If not, LRU-evict when at the warm cap
-    /// then activate. Final step is always `enter(key)`.
-    /// Browser keys bypass the PTY warming path entirely — no TerminalSession
-    /// is needed; entering is sufficient since browserStates already exists.
+    /// Whether the expanded session drawer (full-screen TerminalHostView
+    /// + chrome) is shown. When false, the list is up front. Decoupled from
+    /// `activeKey` so voice/editor paths can prepare a target without
+    /// forcing the terminal drawer open.
+    var drawerExpanded: Bool = false {
+        didSet {
+            if oldValue != drawerExpanded {
+                reconcileGridRefreshPolicy()
+                syncSessionListPolling(
+                    pollImmediately: Self.shouldPollSessionListImmediately(
+                        oldDrawerExpanded: oldValue,
+                        newDrawerExpanded: drawerExpanded
+                    )
+                )
+            }
+        }
+    }
+
+    /// Drives the voice overlay from a list row's long-press + drag.
+    /// SessionListView updates this as the gesture progresses (long-press
+    /// recognition → `id` and `anchor` set; drag → `location` updated;
+    /// release → `ended = true`, recognizer cancel/fail → `cancelled = true`).
+    /// `VoicePushToTalkOverlay` observes each field and:
+    ///   - on a fresh `id`: enters `engagedVoice` + starts speech
+    ///   - on `location` change: re-computes the send/edit/middle/cancel
+    ///     zone from the delta vs `anchor`
+    ///   - on `ended == true`: commits per the current zone (same
+    ///     decision tree as the drawer's left-edge swipe)
+    ///   - on `cancelled == true`: dismisses without sending/opening review
+    struct VoiceLongPress: Equatable {
+        let id: UUID
+        var anchor: CGPoint
+        var location: CGPoint
+        var ended: Bool
+        var cancelled: Bool = false
+    }
+    var voiceLongPress: VoiceLongPress? = nil
+
+    /// Set by InputBar / voice entry. When non-nil the VoicePushToTalkOverlay
+    /// opens the review editor for the given session. The overlay clears this
+    /// back to nil once it transitions.
+    var textEditorRequest: WarmKey? = nil
+
+    func cancelVoiceLongPressRequest() {
+        guard voiceLongPress != nil else { return }
+        voiceLongPress?.cancelled = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))
+            if self?.voiceLongPress?.cancelled == true {
+                self?.voiceLongPress = nil
+            }
+        }
+    }
+
+    private func clearPendingInputRequests(for key: WarmKey) {
+        if textEditorRequest == key {
+            textEditorRequest = nil
+        }
+        if activeKey == key {
+            cancelVoiceLongPressRequest()
+        }
+    }
+
+    /// Legacy edit-mode flag retained for reset/tests. The list home no
+    /// longer exposes rearrange-card UI.
+    var editMode: Bool = false
+
+    /// Sessions whose SSH connections have been explicitly suspended by the
+    /// user. The network channel is closed until the user resumes.
+    var pausedSessions: Set<WarmKey> = []
+
+    /// Groups the user has collapsed in the home view. Non-persisted —
+    /// resets each app launch to all expanded. Toggled via the group
+    /// tab bar above the list.
+    var collapsedGroups: Set<String> = []
+
+    /// All group names that currently have at least one session, ordered
+    /// by `config.groupOrder` then alphabetically.
+    var activeGroups: [String] {
+        let allGroups = Set(sessions.map { config.sessionGroup[WarmKey.tmux($0.id).encodedString] ?? "" }
+            + directShells.map { config.sessionGroup[WarmKey.direct($0.id).encodedString] ?? "" }
+            + browserSessions.map { config.sessionGroup[WarmKey.browser($0.id).encodedString] ?? "" })
+            .filter { !$0.isEmpty }
+        let ordered = config.groupOrder.filter { allGroups.contains($0) }
+        let rest = allGroups.subtracting(ordered).sorted()
+        return ordered + rest
+    }
+
+    /// The group name for a session, or "" for ungrouped.
+    func group(for key: WarmKey) -> String {
+        config.sessionGroup[key.encodedString] ?? ""
+    }
+
+    /// Assign a session to a group (or remove from group by passing "").
+    func assignToGroup(_ key: WarmKey, group: String) {
+        var cfg = config
+        if group.isEmpty {
+            cfg.sessionGroup.removeValue(forKey: key.encodedString)
+        } else {
+            cfg.sessionGroup[key.encodedString] = group
+            if !cfg.groupOrder.contains(group) {
+                cfg.groupOrder.append(group)
+            }
+        }
+        config = cfg
+    }
+
+    /// Toggle the collapsed state of a group.
+    func toggleGroupCollapsed(_ group: String) {
+        if collapsedGroups.contains(group) {
+            collapsedGroups.remove(group)
+        } else {
+            collapsedGroups.insert(group)
+        }
+    }
+
+    /// Clear stale per-card persisted entries that no longer map to any
+    /// existing session.
+    func cleanCardOrder() {
+        let terminalKeys = Set(
+            sessions.map { WarmKey.tmux($0.id).encodedString } +
+            directShells.map { WarmKey.direct($0.id).encodedString }
+        )
+        let validCardKeys = terminalKeys.union(
+            browserSessions.map { WarmKey.browser($0.id).encodedString }
+        )
+        let cleaned = config.cardOrder.filter { validCardKeys.contains($0) }
+        let cleanedRefresh = config.sessionRefreshMs.filter { terminalKeys.contains($0.key) }
+        let cleanedGroups = config.sessionGroup.filter { validCardKeys.contains($0.key) }
+        if cleaned.count != config.cardOrder.count ||
+           cleanedRefresh.count != config.sessionRefreshMs.count ||
+           cleanedGroups.count != config.sessionGroup.count {
+            var cfg = config
+            cfg.cardOrder = cleaned
+            cfg.sessionRefreshMs = cleanedRefresh
+            cfg.sessionGroup = cleanedGroups
+            config = cfg
+        }
+    }
+
+    func refreshIntervalMs(for key: WarmKey) -> Int {
+        config.refreshIntervalMs(for: key)
+    }
+
+    func setRefreshIntervalMs(_ value: Int, for key: WarmKey) {
+        var cfg = config
+        if key.isBrowser {
+            cfg.clearRefreshInterval(for: key)
+        } else {
+            cfg.setRefreshIntervalMs(value, for: key)
+        }
+        config = cfg
+    }
+
+    func clearRefreshInterval(for key: WarmKey) {
+        var cfg = config
+        cfg.clearRefreshInterval(for: key)
+        config = cfg
+    }
+
+    /// Tap-on-card flow (single tap, § 8 reworked):
+    /// **Selects the card for InputBar input** — sets `activeKey` so
+    /// targetTerminal points at it, but does NOT expand the drawer.
+    /// Does NOT auto-summon the keyboard — that's the InputBar's
+    /// keyboard-toggle button's job. Browser keys still go straight
+    /// into the drawer since they have no InputBar-style typing path.
     func tapCard(_ key: WarmKey) {
         if case .browser = key {
-            enter(key)
+            enterCard(key)
             return
         }
         if warmTerminals[key] == nil {
-            if warmTerminals.count >= config.maxWarmSessions {
+            if warmTerminals.count >= config.effectiveMaxWarmSessions {
+                evictLeastRecentlyUsed()
+            }
+            activate(key)
+        }
+        selectWarmKey(key)
+    }
+
+    /// Double-tap-on-card flow: same as tap PLUS open the drawer.
+    func enterCard(_ key: WarmKey) {
+        if case .browser = key {
+            if warmTerminals[key] == nil, warmTerminals.count >= config.effectiveMaxWarmSessions {
+                // browser doesn't warm; skip evict
+            }
+            enter(key)
+            drawerExpanded = true
+            return
+        }
+        if warmTerminals[key] == nil {
+            if warmTerminals.count >= config.effectiveMaxWarmSessions {
                 evictLeastRecentlyUsed()
             }
             activate(key)
         }
         enter(key)
+        drawerExpanded = true
     }
 
     /// Reorder cards: move `source` to immediately precede `destination`
@@ -767,7 +1432,8 @@ final class AppState {
 
         // Ensure both ids are present in the order list (append if new).
         let allKeys = sessions.map { WarmKey.tmux($0.id).encodedString } +
-                      directShells.map { WarmKey.direct($0.id).encodedString }
+                      directShells.map { WarmKey.direct($0.id).encodedString } +
+                      browserSessions.map { WarmKey.browser($0.id).encodedString }
         for k in allKeys where !order.contains(k) {
             order.append(k)
         }
@@ -811,13 +1477,39 @@ final class AppState {
         deactivate(victim)
     }
 
-    /// Hide the active session (return to list). Warm pool untouched.
+    /// Pause: close the SSH channel for this session so no PTY bytes
+    /// flow. The session struct + previewText remain so the card keeps
+    /// showing what was on screen at pause time.
+    func pauseSession(_ key: WarmKey) {
+        guard let session = warmTerminals[key] else { return }
+        session.pauseNetwork()
+        pausedSessions.insert(key)
+        if activeKey == key {
+            session.requestUnfocus()
+        }
+    }
+
+    /// Resume a paused session. Re-establishes SSH + tmux attach (or
+    /// shell cd) using a default geometry.
+    func resumeSession(_ key: WarmKey) {
+        guard let session = warmTerminals[key] else { return }
+        let size = Self.defaultTerminalGridSize()
+        session.resumeNetwork(cols: size.cols, rows: size.rows)
+        pausedSessions.remove(key)
+    }
+
+    /// Collapse the drawer back to the list. `activeKey` is intentionally
+    /// preserved so voice and foreground bookkeeping still know the most
+    /// recently active session.
     func collapseToList() {
         if popupTerminal != nil {
             closePopup()
         }
-        activeKey = nil
-        refreshPreviewPolling()
+        drawerExpanded = false
+        // Drop terminal first-responder so the soft keyboard goes away
+        // when the drawer collapses.
+        activeTerminal?.requestUnfocus()
+        reconcileGridRefreshPolicy()
     }
 
     /// Toggle the sticky Ctrl modifier. Highlights the Ctrl button in the
@@ -839,25 +1531,153 @@ final class AppState {
         deactivate(.tmux(sessionId))
     }
 
+    private func removeKilledTmuxSessionLocally(id: Int) {
+        let deletedKey = WarmKey.tmux(id)
+        sessions.removeAll { $0.id == id }
+        lastPreview.removeValue(forKey: id)
+        lastPreviewPolledAt.removeValue(forKey: id)
+
+        if case .tmux(let session)? = pendingKill, session.id == id {
+            pendingKill = nil
+        }
+        if case .tmux(let session)? = pendingRename, session.id == id {
+            pendingRename = nil
+        }
+
+        let keysToRemove = warmTerminals.compactMap { key, terminal in
+            if key.tmuxSessionId == id || terminal.tmuxSessionId == id {
+                return key
+            }
+            return nil
+        }
+        for key in keysToRemove {
+            removeWarmSession(key, closeSession: true, reconcileAfter: false)
+        }
+
+        clearSendFailureNotices(for: deletedKey)
+        clearPendingInputRequests(for: deletedKey)
+        autoWarmedKeys.remove(deletedKey)
+        pausedSessions.remove(deletedKey)
+        activationOrder.removeAll { $0.tmuxSessionId == id }
+        for key in Array(lastEnteredAt.keys) where key.tmuxSessionId == id {
+            lastEnteredAt.removeValue(forKey: key)
+        }
+        if popupActiveForTmuxId == id {
+            closePopup()
+        }
+        if activeKey?.tmuxSessionId == id {
+            activeKey = nil
+            drawerExpanded = false
+        }
+        if previousActiveKey?.tmuxSessionId == id {
+            previousActiveKey = nil
+        }
+
+        cleanCardOrder()
+        reconcileGridRefreshPolicy()
+    }
+
     /// Tear down a specific warm session by WarmKey. Closes the SSH PTY
     /// but does NOT kill any tmux session on the server. If the closed
     /// key was the foreground, returns to list view.
     func deactivate(_ key: WarmKey) {
-        guard let t = warmTerminals[key] else { return }
-        t.close()
-        warmTerminals.removeValue(forKey: key)
+        removeWarmSession(key, closeSession: true, reconcileAfter: true)
+    }
+
+    private func removeWarmSession(_ key: WarmKey,
+                                   closeSession: Bool,
+                                   reconcileAfter: Bool) {
+        clearSendFailureNotices(for: key)
+        clearPendingInputRequests(for: key)
+        let t = warmTerminals.removeValue(forKey: key)
+        if closeSession {
+            t?.close()
+        }
+        autoWarmedKeys.remove(key)
         activationOrder.removeAll { $0 == key }
         if let tmuxId = key.tmuxSessionId, popupActiveForTmuxId == tmuxId {
             closePopup()
         }
         if activeKey == key {
             activeKey = nil
+            drawerExpanded = false
         }
         if previousActiveKey == key {
             previousActiveKey = nil
         }
         lastEnteredAt.removeValue(forKey: key)
+        if reconcileAfter {
+            reconcileGridRefreshPolicy()
+        }
     }
+
+    #if DEBUG
+    var autoWarmedKeysForTesting: Set<WarmKey> { autoWarmedKeys }
+    var previewPollingIntervalsForTesting: [Int: Int] {
+        previewPoller.activeIntervalsForTesting
+    }
+    var isPreviewPollingForTesting: Bool {
+        previewPoller.isRunningForTesting
+    }
+
+    func resetRuntimeForTesting() {
+        skipTerminalStartForTesting = true
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        stopSessionListPolling()
+        reconnectBackoff = 5
+
+        tearDownAllWarm()
+        pausedSessions.removeAll()
+        popupTerminal = nil
+        popupActiveForTmuxId = nil
+
+        sessions.removeAll()
+        directShells.removeAll()
+        browserSessions.removeAll()
+        browserStates.removeAll()
+        lastPreview.removeAll()
+        lastPreviewPolledAt.removeAll()
+        cwdCache.removeAll()
+
+        pendingRename = nil
+        pendingKill = nil
+        textEditorRequest = nil
+        voiceLongPress = nil
+        sendFailureNotice = nil
+        ctrlArmed = false
+        drawerExpanded = false
+        editMode = false
+        collapsedGroups.removeAll()
+
+        suppressConfigSaveForTesting = true
+        config = .defaults
+        suppressConfigSaveForTesting = false
+
+        previewPoller.stop(preserveAttemptTimestamps: false)
+        connection = .disconnected
+    }
+
+    func markAutoWarmedForTesting(_ key: WarmKey) {
+        autoWarmedKeys.insert(key)
+    }
+
+    func clearAutoWarmedForTesting() {
+        autoWarmedKeys.removeAll()
+    }
+
+    func installWarmTerminalForTesting(_ terminal: TerminalSession, for key: WarmKey) {
+        configureTerminalLifecycle(terminal, for: key)
+        warmTerminals[key] = terminal
+        if !activationOrder.contains(key) {
+            activationOrder.append(key)
+        }
+    }
+
+    func removeKilledTmuxSessionLocallyForTesting(id: Int) {
+        removeKilledTmuxSessionLocally(id: id)
+    }
+    #endif
 
     /// True iff a tmux session has a live warm PTY attached.
     func isWarm(_ sessionId: Int) -> Bool {
@@ -879,12 +1699,16 @@ final class AppState {
 
     private func tearDownAllWarm() {
         closePopup()
+        textEditorRequest = nil
+        cancelVoiceLongPressRequest()
         for (_, t) in warmTerminals { t.close() }
         warmTerminals.removeAll()
+        autoWarmedKeys.removeAll()
+        sendFailureNotices.removeAll()
         activationOrder.removeAll()
         activeKey = nil
+        drawerExpanded = false
         previousActiveKey = nil
         lastEnteredAt.removeAll()
-        inScrollback = false
     }
 }

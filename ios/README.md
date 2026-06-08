@@ -1,205 +1,140 @@
-# TmuxMobile (iOS)
+# TmuxMobile iOS
 
-SwiftUI iOS app that connects via SSH to a Mac running the `tmux-mobile`
-Python daemon. Lists tmux sessions, follows session scrollback, and lets
-you send input via keyboard or hold-to-talk voice (Apple Speech).
+SwiftUI iOS app that connects to a Mac over SSH and controls stock `tmux`
+directly. The home screen is a lightweight session list; live terminal rendering
+starts only after the user enters a session.
 
 ## Requirements
 
-- macOS 14+ with Xcode 16+
-- iOS 17.0+ deployment target
-- A Mac running the `tmux-mobile` Python daemon (exposes `get`, `history`,
-  `send` subcommands over SSH)
+- macOS with Xcode.
+- iOS 17.0 or newer.
+- `xcodegen` to regenerate `TmuxMobile.xcodeproj` from `project.yml`.
+- Target Mac with Remote Login enabled and `tmux` on PATH.
 
-## Building the iOS app
+## Generate The Project
 
 ```bash
-cd /Users/ant/apple/ios
-
-# One-time: install xcodegen
+cd ios
 brew install xcodegen
-
-# Generate the Xcode project from project.yml
 xcodegen generate
-
-# Open in Xcode
 open TmuxMobile.xcodeproj
-# In Xcode: select a simulator or device, then Cmd+R.
 ```
 
-Or from the command line:
+`project.yml` is the source of truth for package versions, targets, bundle IDs,
+Info.plist values, and signing defaults. Do not hand-edit the generated
+`TmuxMobile.xcodeproj`.
+
+For your own device builds, change the bundle identifier and Apple team in
+Xcode Signing & Capabilities, or edit `project.yml` and run `xcodegen generate`
+again.
+
+## Build And Test
 
 ```bash
 xcodebuild \
   -project TmuxMobile.xcodeproj \
   -scheme TmuxMobile \
-  -destination 'platform=iOS Simulator,name=iPhone 15' \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
   build
 
-# Tests:
 xcodebuild test \
   -project TmuxMobile.xcodeproj \
   -scheme TmuxMobile \
-  -destination 'platform=iOS Simulator,name=iPhone 15'
+  -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
-### Type-check & integration-build via SPM
-
-The repository also includes a `Package.swift` that mirrors all of
-`TmuxMobile/` as a swift-package library target. This is *not* used to
-produce the iOS app — it exists so you can full-build the project (incl.
-Citadel) without going through `xcodebuild`:
+If `iPhone 17` is not installed:
 
 ```bash
-# Uses Xcode's bundled Swift toolchain. Targets the iOS-Simulator triple,
-# so it links against the actual iOS Frameworks (Speech, AVFoundation,
-# UIKit, SwiftUI, Security). Useful for fast iteration and CI.
-/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift build \
-  --triple arm64-apple-ios17.0-simulator
+xcrun simctl list devices available
 ```
 
-`swift build` walks all dependencies (Citadel + transitive NIO / Crypto /
-NIO-SSH) and produces a clean compile of every source file in
-`TmuxMobile/`. This was used during development to verify the code
-type-checks against Citadel 0.9.2.
+## Device Install
 
-### Known environment issue: broken Metal toolchain symlink
+Use Xcode for normal local installs:
 
-On the development machine (Xcode 26.4.1 on macOS 26.4), `xcodebuild`
-itself fails at build-system init with:
+1. Open `TmuxMobile.xcodeproj`.
+2. Select the `TmuxMobile` scheme and your connected iPhone/iPad.
+3. Set your signing team and a unique bundle identifier.
+4. Press Cmd+R.
 
-```
-error: Could not initialize build system
-/Applications/Xcode.app/Contents/Developer/Toolchains/Metal.xctoolchain:1:1:
-  error: failed to load toolchain: could not find Info.plist
-```
-
-The cause is a stale symlink inside Xcode pointing at a Cryptex mount path
-that the OS regenerated under a different suffix at boot. The actual
-toolchain content is fully present at:
-
-```
-/private/var/run/com.apple.security.cryptexd/mnt/
-  com.apple.MobileAsset.MetalToolchain-v17.5.188.0.xyqtUX/Metal.xctoolchain
-```
-
-…but the symlink points to a non-existent `…-HoHSBA` directory. Fix it
-with one of:
+Command-line install is also possible after a device build:
 
 ```bash
-# Option A: refresh first-launch (writes back the correct symlink)
-sudo xcodebuild -runFirstLaunch
+xcodebuild \
+  -project TmuxMobile.xcodeproj \
+  -scheme TmuxMobile \
+  -destination 'generic/platform=iOS' \
+  -allowProvisioningUpdates \
+  build
 
-# Option B: re-create the symlink to the current mount
-sudo ln -snfv /private/var/run/com.apple.security.cryptexd/mnt/com.apple.MobileAsset.MetalToolchain-v17.5.188.0.xyqtUX/Metal.xctoolchain \
-  /Applications/Xcode.app/Contents/Developer/Toolchains/Metal.xctoolchain
+APP=$(find ~/Library/Developer/Xcode/DerivedData -path '*Products/Debug-iphoneos/TmuxMobile.app' | head -1)
+xcrun devicectl list devices
+xcrun devicectl device install app --device <DEVICE_UDID> "$APP"
+xcrun devicectl device process launch --device <DEVICE_UDID> com.example.tmuxmobile
 ```
 
-After either fix, `xcodebuild` builds cleanly. Until then `xcodebuild`
-fails *before* compilation, so this issue is unrelated to the Swift code
-itself — `swift build --triple arm64-apple-ios17.0-simulator` (which uses
-the bundled Swift toolchain only, not Metal) builds the entire project
-successfully.
+Replace `com.example.tmuxmobile` with the bundle identifier you actually signed.
+
+## Distribution
+
+This repo keeps distribution manual. There is no Xcode Cloud, GitHub Actions, or
+fastlane setup.
+
+1. Increment the build number when needed.
+2. Select a generic iOS device destination.
+3. Product -> Archive.
+4. Organizer -> Distribute App -> App Store Connect.
+5. Add the processed build to TestFlight in App Store Connect.
 
 ## Architecture
 
 ```
 TmuxMobile/
-├── TmuxMobileApp.swift          @main entry
-├── ContentView.swift            root view, state machine: List <-> Conversation
-├── Info.plist                   Speech + microphone usage descriptions
+├── TmuxMobileApp.swift
+├── ContentView.swift
 ├── Models/
-│   ├── Session.swift            GetResponse, TmuxSession, SessionStatus
-│   ├── HistoryResponse.swift    history + send responses
-│   ├── ConnectionConfig.swift   user-config persisted to UserDefaults
-│   ├── BrowserSession.swift     drawer-row metadata for file browsers (id + name + path)
-│   ├── BrowserState.swift       @Observable per-session state (currentPath + entries)
-│   └── AppState.swift           @Observable central state + polling loops
+│   ├── AppState.swift            app lifecycle, SSH polling, terminal ownership
+│   ├── ConnectionConfig.swift    persisted settings
+│   ├── Session.swift             tmux session metadata and pane title parsing
+│   ├── DrawerEntry.swift         unified tmux/direct/browser list entries
+│   └── TransferManager.swift     SFTP transfer queue
 ├── Networking/
-│   ├── SSHClient.swift          Citadel wrapper + shell-arg quoting
-│   ├── CacheJanitor.swift       browser-cache dir manager (purge / deleteOne)
-│   └── TmuxMobileClient.swift   high-level get / history / send + JSON
+│   ├── SSHClient.swift           Citadel wrapper and shell quoting
+│   ├── SSHTmuxClient.swift       tmux list/create/kill/rename/capture commands
+│   ├── TerminalSession.swift     live SSH PTY for tmux/direct shell
+│   └── SFTPTransferClient.swift  file transfer transport
 ├── Views/
-│   ├── DrawerListView.swift     home grid ↔ active terminal routing (spec § 8)
-│   ├── SessionGridView.swift    zero-gutter LazyVGrid + pinch-resize (spec § 8)
-│   ├── SessionCard.swift        per-entry grid card: name chip + ⋯ menu + thumbnail + drag-to-reorder
-│   ├── TerminalThumbnailView.swift  4pt Menlo fallback render for cold tmux cards
-│   ├── TerminalHostView.swift   SwiftTerm bridge + PTY plumbing (direct first-responder per spec § 1)
-│   ├── InputBar.swift           keyboard toggle + special-keys row (direct typing into PTY per spec § 4)
-│   ├── CapsuleTitleBar.swift    capsule chrome: ⇆ swap + name + popup-toggle (spec § 7)
-│   ├── CapsulePaperclipButton.swift  floating 📎 chrome for file upload (spec § 4b)
-│   ├── VoicePushToTalkOverlay.swift left-edge voice + edit overlay (spec § 9)
-│   ├── ScrollWheelOverlay.swift     right-edge summon to scroll wheel (spec § 2)
-│   ├── ScrollWheelMath.swift        velocity-tier + line-per-pt + inertia math
-│   ├── TmuxOlderHistoryPill.swift   load 1k more lines from tmux capture-pane
-│   ├── BrowserSurfaceView.swift     remote file list + QuickLook preview (file-browser spec)
-│   ├── NewBrowserSheet.swift        create persistent browser session
-│   ├── QuickLookPreview.swift       UIViewControllerRepresentable around QLPreviewController
-│   ├── SettingsView.swift       top-level category list (NavigationStack / SplitView)
-│   ├── Settings/
-│   │   ├── SettingsServerView.swift     host/port/user/password + Apply & Reconnect
-│   │   ├── SettingsDisplayView.swift    grid columns + auto-scroll
-│   │   ├── SettingsInputView.swift      speech locale
-│   │   ├── SettingsShortcutsView.swift  custom keys editor + Snippet/Tmux/Ctrl templates
-│   │   └── SettingsAdvancedView.swift   historyTail + maxWarmSessions
-│   └── ConnectionStatusBar.swift offline banner
+│   ├── DrawerListView.swift      root list/drawer host
+│   ├── SessionListView.swift     list rows, tap enter, long-press rename, swipe delete
+│   ├── GestureAwareScrollView.swift
+│   ├── TerminalHostView.swift    SwiftTerm bridge
+│   ├── InputBar.swift
+│   ├── VoicePushToTalkOverlay.swift
+│   ├── ScrollWheelOverlay.swift
+│   └── Settings/
 ├── Voice/
-│   └── SpeechRecognizer.swift   SFSpeechRecognizer wrapper for hold-to-talk
+│   └── SpeechRecognizer.swift
 └── Storage/
-    ├── KeychainManager.swift    Security framework, password persistence
-    └── StateCache.swift         on-disk JSON cache of sessions + history
-
-TmuxMobileTests/
-└── ModelTests.swift             JSON decoding + shell quoting tests
+    ├── KeychainManager.swift
+    └── StateCache.swift
 ```
 
-### State machine
+## Runtime Model
 
-- **State 1 (list)**: shows all tmux sessions. Polls `tmux-mobile get`
-  every 3 s. Tap a row → State 2 for that session id.
-- **State 2 (conversation)**: shows scrollback for one session. Polls
-  `tmux-mobile history <id> --since <localTotal>` every 1 s. Auto-follows
-  the bottom; if you scroll away and new lines arrive, a floating
-  `↓ N new lines` pill appears.
-- **Settings** sheet: host/port/user/password (Keychain), history tail
-  count (500-10000), speech locale (zh-CN / en-US), auto-Enter toggle,
-  Test connection.
-- **Persistent input bar** (both states): text field, mic, send. In State
-  1 with no session selected, all inputs are dimmed and the placeholder
-  reads `选一个会话来对话`.
-
-### Connection management
-
-- A single `SSHTransport` (Citadel) is reused for all polls. Connection
-  is never reopened per request.
-- On connection loss the offline banner appears, cached data continues to
-  display, and reconnection retries with backoff 5 s → 10 s → 20 s → 30 s
-  (capped at 30 s).
-- Going to background pauses both polling loops; resume on foreground.
-- If `log_total_lines` decreases between polls, the cached history for
-  that session is invalidated and a fresh `--tail` is fetched.
-
-### Shell-argument quoting
-
-`shellSingleQuote(String)` in `Networking/SSHClient.swift` produces a
-properly single-quoted argument suitable for interpolation into a remote
-shell command. Embedded single quotes are escaped with the classic
-`'\''` pattern. Unit-tested in `ModelTests.swift`.
-
-## Running
-
-1. Build and run in the iOS Simulator or on a device.
-2. Open Settings (gear icon in the list header). Enter host / port /
-   username, set the password, choose a speech locale, and tap
-   **Test connection**.
-3. Save. The list view populates as soon as polling succeeds.
-4. Tap a session to enter conversation mode. Long-press the mic for
-   voice, or type and tap send.
+- The list screen polls `tmux list-sessions` on the shared SSH client. The
+  default interval is 1000 ms and is configurable in Advanced settings.
+- The list does not keep terminal panes mounted or refreshed.
+- Entering a terminal creates or reuses a live SSH PTY and attaches to tmux.
+- Returning to the list keeps the selected key stable, but the list is still the
+  lightweight metadata surface.
+- Rename and delete are routed through `SSHTmuxClient` for tmux sessions and
+  local state for direct shells/browser rows.
 
 ## Caveats
 
-- Host-key validation is `acceptAnything()` (Citadel). Reasonable for a
-  personal LAN tool; not for hostile networks.
-- The first mic long-press triggers a system permission prompt for
-  Speech and Microphone. Without both granted, voice input is disabled
-  and an inline error is shown in the input bar.
+- Host-key validation currently uses Citadel's accept-anything behavior. Do not
+  use this unchanged on untrusted networks.
+- Password auth is currently the only login path.
+- `Package.swift` / `TmuxMobileSources/` is a historical SwiftPM mirror and is
+  not the release build path. Treat `xcodebuild build/test` as authoritative.

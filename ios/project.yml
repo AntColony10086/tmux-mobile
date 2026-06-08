@@ -43,6 +43,8 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSSpeechRecognitionUsageDescription: "TmuxMobile uses speech recognition to let you dictate commands into tmux sessions."
         NSMicrophoneUsageDescription: "TmuxMobile needs microphone access for hold-to-talk voice input."
         NSLocalNetworkUsageDescription: "TmuxMobile connects to your Mac over SSH on the local network to control tmux sessions."
@@ -51,13 +53,12 @@ targets:
       - package: SwiftTerm
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ant3213468846.tmuxmobile.lj
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.tmuxmobile
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_EMIT_LOC_STRINGS: "YES"
         GENERATE_INFOPLIST_FILE: "NO"
         INFOPLIST_FILE: TmuxMobile/Info.plist
         CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: 3HWPDKM4MC
 
   TmuxMobileTests:
     type: bundle.unit-test
@@ -69,10 +70,9 @@ targets:
       - target: TmuxMobile
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ant3213468846.tmuxmobile.lj.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.tmuxmobile.tests
         GENERATE_INFOPLIST_FILE: "YES"
         CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: 3HWPDKM4MC
 
 schemes:
   TmuxMobile:

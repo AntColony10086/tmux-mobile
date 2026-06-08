@@ -39,11 +39,12 @@ The behavioural reference for "match the original" is
 >     terminal emulator UI.
 > - **Permissions (Info.plist):** `NSSpeechRecognitionUsageDescription`,
 >   `NSMicrophoneUsageDescription`, `NSLocalNetworkUsageDescription`.
-> - **Orientation:** portrait only.
-> - **Build & install:** also include a `Package.swift` that mirrors the app sources
->   as a library target so `swift build --triple arm64-apple-ios17.0-simulator`
->   type-checks the project without Xcode (useful when the Metal toolchain is
->   broken). Recommend `xcrun devicectl device install/launch` for device installs.
+> - **Orientation:** portrait plus landscape left/right.
+> - **Build & install:** prefer `xcodebuild build/test` plus
+>   `xcrun devicectl device install/launch` for device installs. A `Package.swift`
+>   mirror can be useful for non-Xcode type-checking, but keep
+>   `TmuxMobileSources/` synchronized before treating `swift build --triple
+>   arm64-apple-ios17.0-simulator` as a green gate.
 >
 > ### Architecture
 >
@@ -400,10 +401,12 @@ The behavioural reference for "match the original" is
 >
 > Build is complete when ALL of the following pass:
 >
-> 1. `xcodegen generate && xcodebuild build -scheme TmuxMobile -destination 'platform=iOS Simulator,name=iPhone 15'` succeeds.
-> 2. `xcodebuild test -scheme TmuxMobile -destination 'platform=iOS Simulator,name=iPhone 15'` passes all three test files described above.
-> 3. `swift build --triple arm64-apple-ios17.0-simulator` (using Xcode's bundled
->    Swift toolchain) succeeds.
+> 1. `xcodegen generate && xcodebuild build -scheme TmuxMobile -destination 'platform=iOS Simulator,name=iPhone 17'` succeeds.
+> 2. `xcodebuild test -scheme TmuxMobile -destination 'platform=iOS Simulator,name=iPhone 17'` passes all test files described above.
+> 3. If the SwiftPM mirror is maintained, `swift build --triple
+>    arm64-apple-ios17.0-simulator` (using Xcode's bundled Swift toolchain)
+>    succeeds; otherwise document the mirror as stale and rely on the Xcode
+>    project checks above.
 > 4. Installed on a real device:
 >    - Settings → enter host / port / user / password → Test Connection → success.
 >    - List populates with tmux sessions in <1 s.
@@ -428,9 +431,8 @@ The behavioural reference for "match the original" is
 >    fingerprint store and a one-time prompt on first connect.
 > 2. **SSH key auth.** Add a private-key picker in Settings; route through
 >    `Citadel.SSHClient`'s key-auth path. Keep password as a fallback.
-> 3. **CI workflow.** `.github/workflows/build.yml` running both
->    `swift build --triple arm64-apple-ios17.0-simulator` and the XCTest suite on
->    pull requests.
+> 3. **CI workflow.** `.github/workflows/build.yml` running `xcodebuild build/test`
+>    on pull requests; add the SwiftPM mirror only after it is synchronized.
 > 4. **Window/pane navigation.** Extend `TmuxSession` with `windowsList` and
 >    surface a windows row inside the drawer (or a third overlay). Useful when
 >    a session has many windows.
@@ -462,7 +464,7 @@ The behavioural reference for "match the original" is
    into the agent's first message.
 3. Optionally append: "Build it phase by phase; after each phase, run `xcodegen
    generate && xcodebuild build -scheme TmuxMobile -destination 'platform=iOS
-   Simulator,name=iPhone 15'` and fix any errors before moving on."
+   Simulator,name=iPhone 17'` and fix any errors before moving on."
 4. Tell the agent which dependency versions are required (Citadel 0.9.2,
    SwiftTerm 1.13.0) — drift here will silently break the SSH/PTY path.
 5. When done, sanity-check against the **Acceptance criteria** list above.

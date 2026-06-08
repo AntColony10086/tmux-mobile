@@ -1,6 +1,55 @@
 import Foundation
 import Citadel
 
+/// Geometry for one tmux pane in terminal-cell coordinates.
+///
+/// `tmux list-panes` reports `pane_left`, `pane_top`, `pane_width`, and
+/// `pane_height` in the same cell grid used by the attached terminal. Keeping
+/// this model pure makes pane hit-testing unit-testable before UIKit tap
+/// plumbing maps a touch point into a terminal row/column.
+struct TmuxPaneGeometry: Equatable, Sendable {
+    let id: String
+    let left: Int
+    let top: Int
+    let width: Int
+    let height: Int
+    let active: Bool
+
+    func contains(col: Int, row: Int) -> Bool {
+        col >= left &&
+            col < left + width &&
+            row >= top &&
+            row < top + height
+    }
+
+    static func hitTest(col: Int, row: Int, panes: [TmuxPaneGeometry]) -> TmuxPaneGeometry? {
+        panes.first { $0.contains(col: col, row: row) }
+    }
+}
+
+/// Pure selection policy for app-side tmux pane taps.
+///
+/// Kept separate from `TerminalSession` so the guardrails are unit-testable:
+/// tapping the already-active pane is a no-op, and repeated taps on the same
+/// inactive pane are debounced to avoid spamming `tmux select-pane` while the
+/// remote active-pane state is catching up.
+enum TmuxPaneSelectionDecision {
+    static let debounceInterval: TimeInterval = 0.35
+
+    static func shouldIssueSelect(
+        target: TmuxPaneGeometry,
+        lastSelectedPaneId: String?,
+        lastSelectAt: Date?,
+        now: Date = Date()
+    ) -> Bool {
+        if target.active { return false }
+        guard target.id == lastSelectedPaneId, let lastSelectAt else {
+            return true
+        }
+        return now.timeIntervalSince(lastSelectAt) >= debounceInterval
+    }
+}
+
 /// Direct SSH-tmux client. No daemon required. Every method runs one remote
 /// command on the user's Mac via the existing `SSHTransport`.
 ///
@@ -10,7 +59,9 @@ import Citadel
 /// layouts and append whatever the SSH session already has on `$PATH`.
 actor SSHTmuxClient {
     /// Prepended to every remote command. Exposed `internal` for unit tests.
-    static let pathPrefix = "PATH=/opt/homebrew/bin:/usr/local/bin:$PATH "
+    static let pathPrefix = "LC_ALL=C.UTF-8 LANG=C.UTF-8 PATH=/opt/homebrew/bin:/usr/local/bin:$PATH "
+    static let sessionFieldSeparator = "__TMUXMOBILE_SEP__"
+    private static let legacySessionFieldSeparator = "\u{1F}"
 
     private let transport: SSHTransport
 
@@ -39,9 +90,20 @@ actor SSHTmuxClient {
 
     /// `tmux list-sessions -F "..."` — returns the live session list.
     func listSessions() async throws -> [TmuxSession] {
+        let sep = Self.sessionFieldSeparator
+        let format = [
+            "#{session_id}",
+            "#{session_name}",
+            "#{session_attached}",
+            "#{session_windows}",
+            "#{pane_index}",
+            "#{pane_title}",
+            "#{pane_current_command}"
+        ].joined(separator: sep)
         let cmd = Self.pathPrefix
             + "tmux list-sessions -F "
-            + "'#{session_id}|#{session_name}|#{session_attached}|#{session_windows}' "
+            + shellSingleQuote(format)
+            + " "
             + "2>/dev/null || true"
         let raw = try await transport.run(cmd)
         return Self.parseSessions(raw)
@@ -117,7 +179,8 @@ actor SSHTmuxClient {
     }
 
     /// Capture the current visible content of a tmux pane (no history).
-    /// Used by TmuxPreviewPoller for the home-grid thumbnails (§ 8).
+    /// Retained for the legacy preview poller, which now stays stopped on
+    /// the list home.
     ///
     /// Mirrors `captureOlderPane`: one `transport.run` call, trims the
     /// trailing newline that `capture-pane -p` always appends.
@@ -127,6 +190,26 @@ actor SSHTmuxClient {
         let raw = try await transport.run(cmd)
         let trimmed = raw.hasSuffix("\n") ? String(raw.dropLast()) : raw
         return trimmed
+    }
+
+    /// `tmux list-panes -F "..."` — returns pane geometry for hit-testing.
+    ///
+    /// Coordinates are terminal-cell based and cover the whole attached tmux
+    /// session. The caller maps an app tap to a cell coordinate, hit-tests this
+    /// result, then selects the returned pane id with `selectPane`.
+    func listPanes(sessionId: Int) async throws -> [TmuxPaneGeometry] {
+        let cmd = Self.pathPrefix
+            + "tmux list-panes -t \(shellSingleQuote("$\(sessionId)")) "
+            + "-F '#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|#{pane_active}' "
+            + "2>/dev/null || true"
+        let raw = try await transport.run(cmd)
+        return Self.parsePanes(raw)
+    }
+
+    /// Select a tmux pane by its stable pane id, e.g. `%3`.
+    func selectPane(paneId: String) async throws {
+        let cmd = Self.pathPrefix + "tmux select-pane -t \(shellSingleQuote(paneId))"
+        _ = try await transport.run(cmd)
     }
 
     /// Returns a factory closure that produces the live `Citadel.SSHClient`
@@ -148,26 +231,73 @@ actor SSHTmuxClient {
     // MARK: - Parser
 
     /// Parse `tmux list-sessions -F` output into [TmuxSession].
-    /// Format: `$N|name|attached|windows` per line. Blank and malformed lines
-    /// are dropped silently.
+    /// Current format uses a printable separator:
+    /// `$N<sep>name<sep>attached<sep>windows<sep>pane_index<sep>pane_title<sep>pane_current_command`.
+    /// The legacy ASCII unit separator and `$N|name|attached|windows` formats
+    /// are still accepted so cached fixtures and older diagnostic output remain
+    /// readable.
     static func parseSessions(_ raw: String) -> [TmuxSession] {
         var out: [TmuxSession] = []
         for rawLine in raw.components(separatedBy: "\n") {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty { continue }
-            let parts = line.split(separator: "|", omittingEmptySubsequences: false)
-            guard parts.count == 4 else { continue }
+            let separator: String
+            if line.contains(Self.sessionFieldSeparator) {
+                separator = Self.sessionFieldSeparator
+            } else if line.contains(Self.legacySessionFieldSeparator) {
+                separator = Self.legacySessionFieldSeparator
+            } else {
+                separator = "|"
+            }
+            let parts = line.components(separatedBy: separator)
+            guard parts.count == 4 || parts.count == 7 else { continue }
             guard parts[0].hasPrefix("$"),
                   let id = Int(parts[0].dropFirst())
             else { continue }
             guard let attached = Int(parts[2]),
                   let windows = Int(parts[3])
             else { continue }
+            let paneIndex = parts.count >= 7 ? Int(parts[4]) : nil
+            let paneTitle = parts.count >= 7 ? parts[5] : nil
+            let paneCommand = parts.count >= 7 ? parts[6] : nil
             out.append(TmuxSession(
                 id: id,
-                name: String(parts[1]),
+                name: parts[1],
                 attached: attached == 1,
-                windows: windows
+                windows: windows,
+                activePaneIndex: paneIndex,
+                activePaneTitle: paneTitle,
+                activePaneCommand: paneCommand
+            ))
+        }
+        return out
+    }
+
+    /// Parse `tmux list-panes -F` output into pane geometries.
+    /// Format: `%pane|left|top|width|height|active` per line.
+    static func parsePanes(_ raw: String) -> [TmuxPaneGeometry] {
+        var out: [TmuxPaneGeometry] = []
+        for rawLine in raw.components(separatedBy: "\n") {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty { continue }
+            let parts = line.split(separator: "|", omittingEmptySubsequences: false)
+            guard parts.count == 6 else { continue }
+            guard parts[0].hasPrefix("%"),
+                  let left = Int(parts[1]),
+                  let top = Int(parts[2]),
+                  let width = Int(parts[3]),
+                  let height = Int(parts[4]),
+                  let active = Int(parts[5]),
+                  width > 0,
+                  height > 0
+            else { continue }
+            out.append(TmuxPaneGeometry(
+                id: String(parts[0]),
+                left: left,
+                top: top,
+                width: width,
+                height: height,
+                active: active == 1
             ))
         }
         return out

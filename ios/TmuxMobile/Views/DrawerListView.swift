@@ -1,12 +1,18 @@
 import SwiftUI
 
-/// Root view that owns both the home grid and the live-terminal drawer.
+enum DrawerKeyboardLiftPolicy {
+    static func lift(keyboardHeight: CGFloat,
+                     drawerExpanded: Bool,
+                     terminalIsFirstResponder: Bool) -> CGFloat {
+        guard drawerExpanded, terminalIsFirstResponder else { return 0 }
+        return max(0, keyboardHeight)
+    }
+}
+
+/// Root view that owns the home list and the live-terminal drawer.
 struct DrawerListView: View {
     @Environment(AppState.self) private var appState
 
-    @State private var showNewTmuxSheet = false
-    @State private var showNewDirectShellSheet = false
-    @State private var showNewBrowserSheet = false
     @State private var crudError: String?
     @State private var crudErrorTask: Task<Void, Never>?
     @State private var quickPeekPath: String? = nil
@@ -32,6 +38,23 @@ struct DrawerListView: View {
         return false
     }
 
+    /// True iff the active session's TerminalView is currently the
+    /// first responder (i.e. the user toggled the keyboard via the
+    /// InputBar key button, NOT the voice-review TextEditor). Used to
+    /// gate the keyboard-tracking bottom padding so the voice editor
+    /// keyboard doesn't shrink the terminal.
+    private var terminalIsFirstResponder: Bool {
+        appState.targetTerminal?.terminalViewRef?.isFirstResponder ?? false
+    }
+
+    private var drawerKeyboardLift: CGFloat {
+        DrawerKeyboardLiftPolicy.lift(
+            keyboardHeight: keyboard.height,
+            drawerExpanded: appState.drawerExpanded,
+            terminalIsFirstResponder: terminalIsFirstResponder
+        )
+    }
+
     /// Display name for the capsule title bar (driven by displayKey, so it
     /// updates live during arc preview).
     private var displayName: String? {
@@ -41,16 +64,30 @@ struct DrawerListView: View {
 
     var body: some View {
         ZStack {
-            if appState.activeKey == nil {
-                SessionGridView(namespace: drawerNS)
-                    .transition(.opacity)
-            } else {
+            SessionListView(namespace: drawerNS)
+                .opacity(appState.drawerExpanded ? 0 : 1)
+                .allowsHitTesting(!appState.drawerExpanded)
+
+            // The home surface is list-only now. Keep the live terminal host
+            // unmounted until the user actually enters a session, so sitting
+            // on the list never refreshes/reflows a tmux pane.
+            if appState.activeKey != nil && appState.drawerExpanded {
                 drawerBody
-                    .transition(.opacity)
+                    .opacity(appState.drawerExpanded ? 1 : 0)
+                    .allowsHitTesting(appState.drawerExpanded)
             }
+
+            // VoicePushToTalkOverlay ALWAYS mounted at the OUTER level
+            // so its onChange handlers are ready when a long-press fires
+            // BEFORE any session is selected — the previous gating on
+            // `appState.activeKey != nil` meant the overlay only mounted
+            // AFTER long-press already set the state, missing the change
+            // event entirely.
+            VoicePushToTalkOverlay()
+                .allowsHitTesting(true)
         }
         .animation(.spring(response: 0.30, dampingFraction: 0.78),
-                   value: appState.activeKey)
+                   value: appState.drawerExpanded)
         .confirmationDialog(
             "新建",
             isPresented: Binding(
@@ -59,18 +96,26 @@ struct DrawerListView: View {
             ),
             titleVisibility: .visible
         ) {
-            Button("新建 tmux 会话") { showNewTmuxSheet = true }
-            Button("新建 SSH 直连终端") { showNewDirectShellSheet = true }
-            Button("新建文件浏览器") { showNewBrowserSheet = true }
+            Button("新建 tmux 会话") { appState.showNewTmuxSheet = true }
+            Button("新建 SSH 直连终端") {
+                _ = appState.createAndEnterDirectShell(cwd: nil)
+            }
+            Button("新建文件浏览器") { appState.showNewBrowserSheet = true }
             Button("取消", role: .cancel) { }
         }
-        .sheet(isPresented: $showNewBrowserSheet) {
+        .sheet(isPresented: Binding(
+            get: { appState.showNewBrowserSheet },
+            set: { appState.showNewBrowserSheet = $0 }
+        )) {
             NewBrowserSheet { name, cwd in
                 let id = appState.createBrowserSession(name: name, startingPath: cwd)
                 appState.enter(.browser(id))
             }
         }
-        .sheet(isPresented: $showNewTmuxSheet) {
+        .sheet(isPresented: Binding(
+            get: { appState.showNewTmuxSheet },
+            set: { appState.showNewTmuxSheet = $0 }
+        )) {
             NameInputSheet(title: "New tmux session", initial: "", actionLabel: "Create") { name in
                 Task {
                     if let err = await appState.createSession(name: name) {
@@ -79,9 +124,12 @@ struct DrawerListView: View {
                 }
             }
         }
-        .sheet(isPresented: $showNewDirectShellSheet) {
+        .sheet(isPresented: Binding(
+            get: { appState.showNewDirectShellSheet },
+            set: { appState.showNewDirectShellSheet = $0 }
+        )) {
             NewDirectShellSheet { name, cwd in
-                _ = appState.createDirectShell(name: name, cwd: cwd)
+                _ = appState.createAndEnterDirectShell(name: name, cwd: cwd)
             }
         }
         .sheet(item: Binding(
@@ -224,64 +272,45 @@ struct DrawerListView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
-                capsuleAndChrome
-                    .offset(y: keyboard.height > 0 ? -120 : 0)
-                    .opacity(keyboard.height > 0 ? 0 : 1)
-                    .animation(.spring(response: 0.28, dampingFraction: 0.82), value: keyboard.height > 0)
+                // Browser mode: show only the title bar (tap = return to
+                // list), no paperclip / scrollback chrome. Other modes
+                // get the full capsuleAndChrome.
+                if isBrowserActive {
+                    capsuleOverlay
+                        .offset(y: keyboard.height > 0 ? -120 : 0)
+                        .opacity(keyboard.height > 0 ? 0 : 1)
+                        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: keyboard.height > 0)
+                } else {
+                    capsuleAndChrome
+                        .offset(y: keyboard.height > 0 ? -120 : 0)
+                        .opacity(keyboard.height > 0 ? 0 : 1)
+                        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: keyboard.height > 0)
+                }
             }
             .overlay(alignment: .top) {
                 TmuxOlderHistoryPill()
                     .padding(.top, 56)  // sits below capsuleAndChrome
             }
             .animation(.spring(response: 0.38, dampingFraction: 0.85), value: appState.popupTerminal != nil)
-            .gesture(swipeDownToDismiss)
-            .gesture(pinchToDismiss)
             if !isBrowserActive {
                 InputBar()
             }
         }
-        .padding(.bottom, keyboard.height)
+        // Keyboard lift ONLY applies when:
+        //   (1) the drawer is actually expanded (user is inside a
+        //       session) — otherwise home-list typing would move the
+        //       hidden drawer even though it is not on screen, AND
+        //   (2) the SwiftTerm view itself owns the keyboard — so the
+        //       voice editor's TextEditor focus doesn't move the drawer.
+        //
+        // Use offset, not bottom padding. Padding changes the terminal
+        // host's measured height, SwiftTerm reports new rows, and tmux
+        // reflows. Offset keeps the previous terminal geometry and simply
+        // moves the whole session surface above the keyboard.
+        .offset(y: -drawerKeyboardLift)
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .animation(.easeOut(duration: 0.22), value: keyboard.height)
-        .overlay(alignment: .trailing) {
-            if appState.popupTerminal == nil && !isBrowserActive {
-                ScrollWheelOverlay()
-            }
-        }
-        .overlay(alignment: .leading) {
-            if appState.popupTerminal == nil && !isBrowserActive {
-                VoicePushToTalkOverlay()
-            }
-        }
-    }
-
-    // MARK: - Dismiss gestures (terminal area only, not InputBar)
-
-    private var swipeDownToDismiss: some Gesture {
-        DragGesture(minimumDistance: 10, coordinateSpace: .local)
-            .onEnded { value in
-                let dy = value.translation.height
-                let dx = value.translation.width
-                // Vertical-dominant downward drag past 80pt
-                guard dy > 80, dy > abs(dx) * 2.5 else { return }
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.78)) {
-                    appState.collapseToList()
-                }
-                let h = UIImpactFeedbackGenerator(style: .medium)
-                h.impactOccurred()
-            }
-    }
-
-    private var pinchToDismiss: some Gesture {
-        MagnificationGesture(minimumScaleDelta: 0.1)
-            .onEnded { scale in
-                guard scale < 0.7 else { return }
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.78)) {
-                    appState.collapseToList()
-                }
-                let h = UIImpactFeedbackGenerator(style: .medium)
-                h.impactOccurred()
-            }
+        .animation(.easeOut(duration: 0.22),
+                   value: drawerKeyboardLift)
     }
 
     @ViewBuilder
@@ -338,7 +367,9 @@ private struct TerminalHostsZStack: View {
                 if let terminal = warmTerminals[key] {
                     TerminalHostView(
                         session: terminal,
-                        isActive: key == displayKey
+                        isActive: key == displayKey,
+                        sendTargetKey: key,
+                        isPopupSendTarget: false
                     )
                     .id(key)
                     .opacity(key == displayKey ? 1 : 0)

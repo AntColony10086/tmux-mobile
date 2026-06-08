@@ -26,18 +26,18 @@ struct SettingsAdvancedView: View {
 
             Section {
                 Stepper(value: Binding(
-                    get: { bindable.config.maxWarmSessions },
-                    set: { bindable.config.maxWarmSessions = $0 }
-                ), in: 1...10) {
+                    get: { bindable.config.effectiveListRefreshMs },
+                    set: { bindable.config.listRefreshMs = $0 }
+                ), in: ConnectionConfig.minListRefreshMs...ConnectionConfig.maxSessionRefreshMs, step: 100) {
                     HStack {
-                        Text("Max background sessions")
+                        Text("List progress polling")
                         Spacer()
-                        Text("\(bindable.config.maxWarmSessions)")
+                        Text("\(bindable.config.effectiveListRefreshMs) ms")
                             .foregroundStyle(.secondary)
                     }
                 }
             } footer: {
-                Text("How many sessions to keep warm. Includes the foreground one. Oldest non-active warm session is evicted when the cap is exceeded.")
+                Text("List view reads tmux session metadata at this interval. Open a session for live terminal updates.")
             }
         }
         .navigationTitle("Advanced")

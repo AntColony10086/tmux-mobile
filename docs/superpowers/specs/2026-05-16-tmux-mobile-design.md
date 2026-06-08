@@ -504,7 +504,7 @@ func shellQuote(_ s: String) -> String {
 
 so:
 ```
-let cmd = "/Users/ant/.tmux-mobile/tmux-mobile send 0 \(shellQuote(text))"
+let cmd = "/Users/example/.tmux-mobile/tmux-mobile send 0 \(shellQuote(text))"
 ```
 
 Citadel's `executeCommand` doesn't quote for you — caller's responsibility.

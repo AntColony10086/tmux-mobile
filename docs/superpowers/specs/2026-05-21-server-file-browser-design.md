@@ -153,7 +153,7 @@ activation dot, tap the row to enter.
 
 ```
 ┌──────────────────────────────────────────────────┐
-│   /Users/ant/logs                       ↻        │  ← header
+│   /Users/example/logs                   ↻        │  ← header
 ├──────────────────────────────────────────────────┤
 │ ↰ ..                                              │
 │ 📁 archive/                                       │

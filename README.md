@@ -1,122 +1,108 @@
-# tmux-mobile
+# TmuxMobile
 
-An iPad/iPhone app to monitor & chat with AI coding agents (Claude Code, Codex CLI,
-aider, etc.) running in tmux on your Mac. The app connects via SSH and runs tmux
-directly — no Mac-side daemon required.
+TmuxMobile is an iPhone/iPad app for checking and operating `tmux` sessions on
+a Mac over SSH. It talks to stock `tmux` directly, so the Mac does not need a
+companion daemon.
 
 ```
-┌──────────────┐   SSH (password)    ┌──────────────────┐
-│   iPad       │ ──────────────────→ │   Mac            │
-│  (SwiftUI)   │  persistent SSH     │   • tmux         │
-│              │  connection         │     (sessions)   │
-│  list view   │ ←────────────────── │                  │
-│  scrollback  │  tmux output        │                  │
-│  voice input │                     │                  │
-└──────────────┘                     └──────────────────┘
+┌──────────────┐   SSH password auth   ┌──────────────────┐
+│ iPhone/iPad  │ ────────────────────> │ Mac              │
+│ SwiftUI      │                       │ OpenSSH + tmux   │
+│              │ <──────────────────── │                  │
+│ session list │   tmux metadata/PTY   │ tmux sessions    │
+│ terminal UI  │                       │                  │
+└──────────────┘                       └──────────────────┘
 ```
 
----
+## Current App
 
-## Status (as of 2026-05-16)
+- List-only home surface for tmux sessions, direct SSH shells, and file browser
+  entries.
+- The list polls tmux metadata, not live terminal panes. Default interval is
+  1 second and can be changed in Settings -> Advanced.
+- tmux rows mirror the pane-border title, including the activity marker used by
+  tmux while work is running.
+- Tap a row to enter that session. Long-press a row to rename. Swipe left to
+  delete/kill.
+- Once inside a session, the app uses a live SSH PTY with SwiftTerm rendering,
+  direct keyboard input, special keys, scrollback controls, and hold-to-talk
+  voice/review input.
+- Session management uses direct `tmux` commands over SSH: list, create, kill,
+  rename, pane path, pane mode, and capture.
 
-### Mac side ✅ zero setup required
-- No daemon. No install script. Just `tmux` (already on most Macs) and Remote Login.
+## Requirements
 
-### iOS side ✅ complete
-- Complete SwiftUI app under `ios/` — builds and installs via Xcode
-- 29 unit tests pass (ModelTests + SSHTmuxClientTests + ArcSwitcherModelTests)
-- End-to-end tested: iPad → SSH → tmux pipeline works
+- macOS with Xcode for building/signing the iOS app.
+- iOS 17.0 or newer.
+- A target Mac with Remote Login enabled and `tmux` installed.
+- Password SSH auth. The app stores the password in the iOS Keychain.
 
-### Design doc ✅
-[`docs/superpowers/specs/2026-05-16-tmux-mobile-design.md`](docs/superpowers/specs/2026-05-16-tmux-mobile-design.md)
+## Quick Start
 
----
+On the target Mac:
 
-## Setup
+```bash
+brew install tmux
+```
 
-**On your Mac:** install `tmux` if you don't have it (`brew install tmux`)
-and turn on Remote Login in System Settings → General → Sharing. That's all.
+Then enable Remote Login in System Settings -> General -> Sharing.
 
-**On your iPad:** install TmuxMobile (the iOS app). Open Settings and
-enter your Mac's IP / username / password. The app connects via SSH and
-runs `tmux` directly — no daemon needed.
+Build the iOS app:
 
-(If you previously installed the Python daemon from an older version of
-this repo, run `mac/uninstall.sh --purge` to clean it up.)
+```bash
+cd ios
+brew install xcodegen
+xcodegen generate
+open TmuxMobile.xcodeproj
+```
 
----
+In Xcode, set your own bundle identifier and Apple signing team, select an
+iPhone/iPad or simulator, then run the `TmuxMobile` scheme.
 
-## Repo layout
+## Repository Layout
 
 ```
 apple/
-├── README.md                              ← you are here
-├── docs/superpowers/specs/
-│   └── 2026-05-16-tmux-mobile-design.md   ← full design doc
+├── README.md
+├── LICENSE
+├── docs/                         design notes and specs
 ├── mac/
-│   └── uninstall.sh                       stop/purge legacy daemon installs
-└── ios/                                   ← iPad/iPhone app (SwiftUI)
-    ├── README.md                          build instructions
-    ├── TmuxMobile.xcodeproj               Xcode project
-    ├── Package.swift                      Citadel SSH dependency
-    ├── TmuxMobile/
-    │   ├── TmuxMobileApp.swift
-    │   ├── ContentView.swift              State 1 ↔ State 2 routing
-    │   ├── Models/                        Session, ConnectionConfig, AppState, ArcSwitcher
-    │   ├── Networking/                    SSHTmuxClient (Citadel)
-    │   ├── Views/                         SessionListView, ConversationView, InputBar, Settings
-    │   ├── Voice/SpeechRecognizer.swift   hold-to-talk
-    │   └── Storage/                       Keychain + on-disk state cache
-    └── TmuxMobileTests/                   29 unit tests
+│   └── uninstall.sh              removes the old daemon-era helper files
+└── ios/
+    ├── README.md                 build, test, and distribution notes
+    ├── ENGINEERING.md            source map for maintainers
+    ├── project.yml               xcodegen source of truth
+    ├── TmuxMobile.xcodeproj/     generated from project.yml
+    ├── TmuxMobile/               SwiftUI app
+    └── TmuxMobileTests/          XCTest target
 ```
 
----
+## Build And Test
 
-## iOS setup
+```bash
+cd ios
+xcodegen generate
+xcodebuild test \
+  -project TmuxMobile.xcodeproj \
+  -scheme TmuxMobile \
+  -destination 'platform=iOS Simulator,name=iPhone 17'
+```
 
-Open `ios/TmuxMobile.xcodeproj` in Xcode, set your team under Signing & Capabilities, plug in your iPad, and hit Build & Run (⌘R). See `ios/README.md` for the full walkthrough.
+If that simulator is not installed, list local destinations with:
 
----
+```bash
+xcrun simctl list devices available
+```
 
-## Known limitations / caveats
+## Security Notes
 
-- **No remote notifications** (free Apple ID can't use APNs). Open the app
-  to check on your agents.
-- **Password auth only in v1** (iOS keychain stores it encrypted). SSH key
-  support is a v2 add.
-- **Single Mac in v1**. Multi-host is a small config change away.
-- **No ANSI colors**. Plain text only. v2 could add SwiftTerm rendering.
-- **Active pane only per session**. Multi-pane navigation is v2.
-- **Free certificate expires weekly** — rebuild in Xcode to refresh.
-- **iOS app has not been run on hardware yet** — first device install will
-  surface any signing or runtime issues. See troubleshooting below.
+- Host-key validation currently accepts any host key. This is acceptable for a
+  personal LAN tool, but it is not safe for hostile networks.
+- Password auth is the only supported login method in this version.
+- Do not commit local signing files, provisioning profiles, archives, `.env`
+  files, or agent scratch directories. The repository ignore rules cover the
+  common local outputs.
 
----
+## License
 
-## Troubleshooting (likely issues on first build)
-
-| Symptom | Fix |
-|---|---|
-| `xcodebuild: command not found` | Open Xcode once, accept license, install components |
-| `Bundle identifier already taken` | Append random characters to make it unique |
-| `Could not find a valid provisioning profile` | In Xcode signing tab, click "Try Again" or sign out / back in to your Apple ID |
-| Citadel build errors | `xcodegen generate` again to refresh the SPM resolution; try Xcode → File → Packages → Reset Package Caches |
-| "Untrusted developer" on iPhone | Settings → General → VPN & Device Management → trust |
-| iOS app shows "offline" forever | On Mac: System Settings → General → Sharing → Remote Login = ON; test SSH from a desktop SSH client first |
-| iOS app connects but no sessions | Make sure tmux has at least one session running on the Mac (`tmux ls`) |
-| Speech recognition gives no output | Settings → Privacy & Security → Speech Recognition → grant permission |
-
----
-
-## What was built (chronological)
-
-1. Brainstorming: greenfield SwiftUI over forking; direct SSH+tmux over Mac daemon;
-   single-layer UI with persistent bottom input bar; password auth for v1
-2. Full design doc
-3. iOS app: SwiftUI app (SSHTmuxClient, SessionList, ConversationView, InputBar,
-   ArcSwitcher arc-switcher overlay, voice input, keychain storage)
-4. 29 unit tests across ModelTests, SSHTmuxClientTests, ArcSwitcherModelTests
-5. End-to-end verified: iPad → SSH → tmux pipeline
-6. `mac/uninstall.sh` for anyone migrating from the legacy daemon
-
-The app is **green**. Open `ios/TmuxMobile.xcodeproj` and build.
+MIT. See [LICENSE](LICENSE).

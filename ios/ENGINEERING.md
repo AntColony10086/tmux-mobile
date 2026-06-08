@@ -53,8 +53,8 @@ Three TCP connections per app session:
    `Citadel.SSHClient`, so no extra connection unless a transfer is actually queued.
 
 There is **no server-side daemon**. The app drives a stock tmux server via plain
-SSH-exec. The README's older mention of a "tmux-mobile" Python daemon is historical
-and no longer relevant — it has been replaced by direct `tmux` commands plus a PTY.
+SSH-exec. Older design notes that mention a "tmux-mobile" Python daemon are
+historical; the current app uses direct `tmux` commands plus a PTY.
 
 ---
 
@@ -96,20 +96,22 @@ ios/
 │   │
 │   └── Views/
 │       ├── ConnectionStatusBar.swift  red/orange/gray banner
-│       ├── DrawerListView.swift       root list + drawer (matchedGeometry)
+│       ├── DrawerListView.swift       root list + drawer host
+│       ├── SessionListView.swift      list rows: tap enter, long-press rename, swipe delete
+│       ├── GestureAwareScrollView.swift UIKit-backed scroll/tap arbiter
 │       ├── TerminalHostView.swift     SwiftTerm bridge (UIViewRepresentable)
-│       ├── InputBar.swift             text field + special keys + mic + send
-│       ├── InputTextView.swift        AutoResizingTextView wrapper
-│       ├── ArcSwitcherOverlay.swift   right-edge scrubbing session arc
-│       ├── ArcSwitcherModel.swift     pure math (no view code)
-│       ├── ScrollbackWheelOverlay.swift left-edge scrollback ruler + loop
+│       ├── InputBar.swift             keyboard toggle + special keys row
+│       ├── VoicePushToTalkOverlay.swift voice + review editor send
+│       ├── ScrollWheelOverlay.swift   scrollback ruler + inertia loop
+│       ├── CapsuleTitleBar.swift      drawer title + popup trigger
 │       ├── SettingsView.swift         host / port / user / behavior / keys
 │       ├── ServerFileBrowser.swift    SFTP directory browser
 │       └── TransferProgressOverlay.swift transfer queue rows
 │
 ├── TmuxMobileTests/                XCTest target
-│   ├── ModelTests.swift            JSON + shell-quoting + config validation
-│   ├── ArcSwitcherModelTests.swift focus math, visible-item windowing
+│   ├── ModelTests.swift            JSON + shell-quoting + config/policy validation
+│   ├── AppStateActivationTests.swift grid/warm/send routing state tests
+│   ├── ScrollWheelMathTests.swift  scroll wheel pure math
 │   └── SSHTmuxClientTests.swift    parseSessions, path prefix
 │
 ├── TmuxMobileSources/              SPM mirror of TmuxMobile/ (subset)
@@ -128,14 +130,15 @@ broken — see §14). Treat it as a generated mirror; the iOS app builds from
 ### Generate the Xcode project
 
 ```bash
-cd /Users/ant/apple/ios
+cd ios
 brew install xcodegen          # one-time
 xcodegen generate              # regenerates TmuxMobile.xcodeproj from project.yml
 ```
 
-`xcodegen` is the source of truth for: bundle id, deployment target, signing team,
-package dependencies, Info.plist keys, targets. **Never** edit `TmuxMobile.xcodeproj`
-by hand — modify `project.yml` and re-run `xcodegen generate`.
+`xcodegen` is the source of truth for: bundle id, deployment target, package
+dependencies, Info.plist keys, targets, and signing defaults. **Never** edit
+`TmuxMobile.xcodeproj` by hand — modify `project.yml` and re-run
+`xcodegen generate`.
 
 ### Simulator build
 
@@ -143,7 +146,7 @@ by hand — modify `project.yml` and re-run `xcodegen generate`.
 xcodebuild \
   -project TmuxMobile.xcodeproj \
   -scheme TmuxMobile \
-  -destination 'platform=iOS Simulator,name=iPhone 15' \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
   build
 ```
 
@@ -164,18 +167,22 @@ APP=$(find ~/Library/Developer/Xcode/DerivedData -path '*Products/Debug-iphoneos
 # 3. List devices, install, launch
 xcrun devicectl list devices
 xcrun devicectl device install app --device <DEVICE_UDID> "$APP"
-xcrun devicectl device process launch --device <DEVICE_UDID> com.ant3213468846.tmuxmobile.lj
+xcrun devicectl device process launch --device <DEVICE_UDID> com.example.tmuxmobile
 ```
 
-### Type-check via SPM (works when Metal toolchain is broken)
+Replace `com.example.tmuxmobile` with the bundle id you signed.
+
+### SwiftPM mirror check (currently stale; not a green gate)
 
 ```bash
 /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift build \
   --triple arm64-apple-ios17.0-simulator
 ```
 
-This walks the full dependency tree (Citadel + NIO + Crypto + NIO-SSH) and compiles
-every file under `TmuxMobileSources/`. Use it as a fast CI-style check.
+This mirror is useful only after `TmuxMobileSources/` is refreshed to match the
+Xcode app target. As of 2026-05-31 it is stale: several mirrored symlinks are
+broken and newer app types are missing from the mirror, so the authoritative
+local verification path is `xcodebuild build/test` against `TmuxMobile.xcodeproj`.
 
 ### Tests
 
@@ -183,7 +190,7 @@ every file under `TmuxMobileSources/`. Use it as a fast CI-style check.
 xcodebuild test \
   -project TmuxMobile.xcodeproj \
   -scheme TmuxMobile \
-  -destination 'platform=iOS Simulator,name=iPhone 15'
+  -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
 ---
@@ -210,15 +217,19 @@ that uses `matchedGeometryEffect` to morph between them.
    └────────────┘                        └──────────────────┘
                                                  │
                                                  ▼ release
-                                         switches activeTerminalId
+                                         switches activeKey
                                          (still in drawer state)
 ```
 
-- **Driving variable:** `AppState.activeTerminalId: Int?`.
-  `nil` ⇒ list visible; non-nil ⇒ drawer visible (terminal in foreground).
-- **Backing pool:** `AppState.warmTerminals: [Int: TerminalSession]`. Up to
-  `config.maxWarmSessions` PTYs stay alive across drawer collapses, so re-entering
-  is instant. Eviction is LRU.
+- **Driving variables:** `AppState.activeKey: WarmKey?` selects the current
+  tmux/direct/browser target; `drawerExpanded` decides whether the full drawer is
+  visible or the list remains in front.
+- **Backing pool:** `AppState.warmTerminals: [WarmKey: TerminalSession]` holds
+  live tmux/direct PTYs after a user enters a terminal. The list screen does not
+  mount live terminal panes.
+- **List refresh policy:** the list polls tmux metadata at
+  `config.effectiveListRefreshMs` (default 1000 ms). Open a terminal for live PTY
+  output.
 - **Settings:** independent sheet driven by `AppState.showSettings`, can open from
   either state.
 
@@ -233,15 +244,14 @@ to the view tree via `.environment(appState)`. `@MainActor @Observable`.
 
 | Field | Type | Purpose |
 |---|---|---|
-| `screen` | `AppScreen` | `.list` or `.settings`. Vestigial — drawer state is derived from `activeTerminalId`. |
-| `activeTerminalId` | `Int?` | Foreground session id, or nil for list view. |
-| `warmTerminals` | `[Int: TerminalSession]` | Warm pool (PTYs alive in background). |
-| `warmOrder` | `[Int]` | LRU order, oldest first. Also the ZStack iteration order. |
-| `inputText` | `String` | Composition for the active terminal's InputBar text field. |
+| `activeKey` | `WarmKey?` | Selected tmux/direct/browser target for the drawer and InputBar. |
+| `drawerExpanded` | `Bool` | Whether the full drawer is visible; when false the list is visible. |
+| `warmTerminals` | `[WarmKey: TerminalSession]` | Warm tmux/direct PTYs. Browser sessions use `browserStates`, not PTYs. |
+| `previousActiveKey` | `WarmKey?` | Most recent prior selected target for swap/warm priority. |
+| `lastPreview` / `lastPreviewPolledAt` | `[Int: String]` / `[Int: Date]` | Legacy snapshot state retained for tests/old config paths. |
 | `showSettings` | `Bool` | Settings sheet visibility. |
 | `ctrlArmed` | `Bool` | Sticky Ctrl modifier; cleared after one keystroke. |
-| `inScrollback` | `Bool` | Cached tmux copy-mode state for the active session. |
-| `config` | `ConnectionConfig` | Persisted to UserDefaults on `didSet`; evicts pool if `maxWarmSessions` drops. |
+| `config` | `ConnectionConfig` | Persisted to UserDefaults on `didSet`; also reconciles list polling and terminal ownership. |
 | `connection` | `ConnectionState` | Live polling-client state. |
 | `reconnectBackoff` | `TimeInterval` | 5 → 10 → 20 → 30 (capped); resets to 5 on success. |
 | `sessions` | `[TmuxSession]` | Last polled session list (also persisted to `StateCache`). |
@@ -250,8 +260,13 @@ to the view tree via `.environment(appState)`. `@MainActor @Observable`.
 
 ### Computed conveniences
 
-- `expandedSessionId` — alias for `activeTerminalId` (back-compat).
+- `expandedSessionId` / `activeTerminalId` — tmux-only aliases derived from
+  `activeKey` for older call sites.
 - `activeTerminal: TerminalSession?` — current foreground session, if warm.
+- `targetTerminal: TerminalSession?` — popup terminal if open, otherwise the
+  selected active terminal.
+- `visibleSendFailureNotice` — per-target send failure banner for the current
+  input target.
 
 ### Methods (grouped by intent)
 
@@ -265,16 +280,18 @@ to the view tree via `.environment(appState)`. `@MainActor @Observable`.
 - `refreshList()` / `pollListOnce()` — `tmux list-sessions`.
 - `createSession(name:)` / `killSession(id:)` / `renameSession(id:, newName:)` async.
 
-**Terminal foreground & pool**
-- `expandSession(_ id)` — bring to foreground, attach if not warm, evict if over `maxWarmSessions`.
-- `collapseSession()` — `activeTerminalId = nil`, keep PTY warm.
-- `closeWarm(_ id)` — tear down a specific PTY (does NOT kill tmux session).
-- `switchTo(_ newId)` — alias for `expandSession`.
-- `isWarm(_ id) -> Bool`.
+**Terminal foreground and live PTY ownership**
+- `tapCard(_:)` — legacy alias; row taps should use `enterCard(_:)`.
+- `enterCard(_:)` / `enter(_:)` — select a row, open or reuse its live PTY, and
+  show the drawer.
+- `deactivate(_:)` / `closeWarm(_:)` — tear down a warm PTY without killing tmux.
+- `reconcileGridRefreshPolicy()` — legacy name; now prunes vanished tmux PTYs and
+  keeps list preview polling stopped.
+- `isWarm(_:) -> Bool`.
 
 **Input**
-- `sendInputToActiveTerminal()` — writes composed text (+ CR if `config.autoEnter`)
-  to the active PTY, clears `inputText`, clears `inScrollback`.
+- `sendBytesToTarget(_:)` / `sendTextToTarget(_:submit:)` — readiness-aware
+  send helpers that return/report `SendResult` and retain editor text on failure.
 - `toggleCtrl()` / `markCtrlAutoDisarmed()`.
 
 **Tmux pane queries (used by gestures)**
@@ -347,7 +364,7 @@ tmux attach -t '$N'\n
 ```
 (LF terminator, because the PTY is in cooked mode and needs Enter to submit.)
 
-Scrollback gesture helpers (called by `ScrollbackWheelOverlay`):
+Scrollback gesture helpers (called by `ScrollWheelOverlay`):
 
 | Method | Bytes | Meaning |
 |---|---|---|
@@ -383,22 +400,19 @@ plus a `.sheet` for Settings.
 
 `DrawerListView` is the workhorse. Two layers:
 
-1. **List surface** — header + LazyVStack of `SessionRow`s. Each row's opacity and
-   y-offset are computed from `activeIndex` so rows above the active one slide off
-   the top, rows below slide off the bottom.
-2. **Drawer body** — title bar (44 pt, tap = close), optional `TransferProgressOverlay`,
-   `ZStack` of `TerminalHostView`s (all warm sessions, only `activeTerminalId` is
-   opaque + hit-testing-enabled), then `InputBar` at the bottom.
-   Overlays: `ArcSwitcherOverlay` (right edge), `ScrollbackWheelOverlay` (left edge).
+1. **Home surface** — `SessionListView`, a lightweight list of tmux, direct shell,
+   and browser rows. Row tap enters, long-press renames, and trailing swipe
+   reveals delete. `GestureAwareScrollView` lets scrolling win when the finger
+   moves.
+2. **Drawer body** — `CapsuleTitleBar`, optional `TransferProgressOverlay`, the
+   selected `TerminalHostView` or `BrowserSurfaceView`, then `InputBar` at the
+   bottom for terminal targets. `ScrollWheelOverlay` is mounted for terminal drawers.
 
-The drawer body is **always rendered** with opacity 0 when the list is shown — this
-keeps the warm-pool SwiftTerm views alive across collapses, so re-entering doesn't
-require a fresh repaint.
+The drawer host mounts only when expanded, so sitting on the list does not keep
+terminal panes rendering. List progress comes from tmux metadata polling.
 
-Animation: `.spring(response: 0.45, dampingFraction: 0.85)` keyed on `activeTerminalId`.
-`matchedGeometryEffect(id: session.id, in: drawerNS)` morphs the row's name into the
-44 pt title bar. The selected row hides its name (`titleHidden`) so the morph has
-exactly one source and one destination.
+Animation is keyed on `drawerExpanded`; the selected row and title share the
+`drawerNS` namespace.
 
 ### `TerminalHostView`
 
@@ -416,7 +430,7 @@ Key configuration:
 - Background: black
 - `allowMouseReporting = false` (taps must not become mouse events)
 - `isScrollEnabled = false` and `panGestureRecognizer.isEnabled = false`
-  (scrolling is owned by `ScrollbackWheelOverlay`)
+  (scrolling is owned by `ScrollWheelOverlay`)
 - `inputAccessoryView = nil` (the custom `InputBar` is the keyboard accessory)
 
 Coordinator wires `terminal.feed(byteArray:)` from `session.onBytes` and posts
@@ -440,81 +454,59 @@ Stacked vertically:
 └───────────────────────────────────────────────────────┘
 ```
 
-**Bottom-row layout (HStack, `alignment: .bottom`, spacing 8, padding H 12 / V 8):**
-- `keyboardControlStack` — VStack(spacing: 8) of `expandToggleButton` (top, 40×16)
-  and `keyboardToggleButton` (bottom, 40×16), in a 40×40 frame.
-- `textFieldArea` — `InputTextView` wrapped with a `secondarySystemBackground`
-  rounded rectangle (corner 18) and a placeholder. Field height = `fieldMinHeight…fieldMaxHeight`
-  (compact: 40…62, expanded: 220…220). Backspace overlay on top-right when non-empty.
-- `MicButton` — 40×40 (matches the row baseline), `mic`/`mic.fill` SF Symbol 22 pt.
-  Long-press 0.05 s + drag for hold-to-talk.
-- `TrailingActionButton` — 40×40 circle, accent-color background. `paperclip` when
-  empty (tap = file picker, long-press 0.4 s = upload/browse menu), `paperplane.fill`
-  when text exists (tap = send). Icon morphs with `.symbolEffect(.replace)`,
-  ease-in-out 0.15 s on `mode`.
+**Current layout:** `InputBar` is intentionally slim: a 40×40 keyboard-toggle
+button plus a horizontally scrolling row of custom/special keys. Typing itself
+goes through the active SwiftTerm view after the keyboard toggle focuses it; the
+bar does not keep a buffered text field.
 
-**Send semantics:** `appState.sendInputToActiveTerminal()` writes `inputText + "\r"`
-(CR is what the Enter key sends; the PTY line discipline maps it to "submit" — LF
-appears as a literal newline inside vim/ssh). Clears the field and `inScrollback`.
+**Editor/voice entry:** long-press the keyboard button (or use the voice
+gestures from the list/drawer) to open `VoicePushToTalkOverlay` in review mode.
+The review editor sends `text + CR` as one logical operation through
+`appState.sendTextToTarget(_:submit:)`.
 
-**Sticky Ctrl:** A `CustomKey` with `isCtrlModifier: true` toggles `appState.ctrlArmed`.
-The next ASCII letter typed in the text field is intercepted by `interceptKey` in
-`textFieldArea`, mapped to a control byte (0x01–0x1A), written to the PTY, and
-`markCtrlAutoDisarmed()` clears the flag. The keystroke is NOT inserted into the field.
+**Send semantics:** all user-originated sends go through completion-aware
+`SendResult` paths:
+- `InputBar` special keys call `appState.sendBytesToTarget`.
+- Voice/review editor calls `appState.sendTextToTarget`.
+- SwiftTerm keyboard delegate calls `TerminalSession.writeUserInput` and reports
+  the result back to `AppState`.
 
-### `InputTextView`
+Success means the local PTY writer accepted the bytes. Not-ready/write-failure
+records a per-target `visibleSendFailureNotice`; editor/review text is retained
+and only clears after success.
 
-`UIViewRepresentable` around `AutoResizingTextView : UITextView`. Reports only
-height in `intrinsicContentSize` so the surrounding `HStack` retains horizontal
-flexibility. Has a 40 pt floor and a configurable cap (40–62 in compact, 220 in
-expanded). Switches `isScrollEnabled` to `true` once content exceeds the cap.
+**Sticky Ctrl:** A `CustomKey` with `isCtrlModifier: true` toggles
+`appState.ctrlArmed`. SwiftTerm consumes the next ASCII letter, maps it to a
+control byte (0x01–0x1A), sends it to the PTY, and notifies AppState to disarm.
 
-`keyboardVisible: false` swaps the system keyboard for `HiddenKeyboardInputView`
-(a 0-size custom inputView) so the text view stays first responder, the caret
-stays visible, and tapping still works — but the keyboard never appears.
+### `VoicePushToTalkOverlay`
 
-Coordinator intercepts:
-- `\n` in `shouldChangeTextIn` → calls `onSubmit` (which calls `send()`), returns false.
-- Single character in `interceptKey` → handles sticky-Ctrl as described above.
+Owns both voice capture and the review text editor. Review sends go through
+`AppState.sendTextToTarget(_:submit:)`; success dismisses and clears the editor,
+while not-ready/failure keeps the text and shows an inline error. List-row voice
+gestures and InputBar keyboard-button long-press both route into this overlay.
 
-### `ArcSwitcherOverlay` + `ArcSwitcherModel`
+### `GestureAwareScrollView`
 
-Right-edge swipe-in scrubbing arc for switching among `sessions`. The overlay is
-the SwiftUI front-end; the model is pure logic, fully unit-tested.
+UIKit-backed scroll view used by `SessionListView` so list scrolling wins when
+the finger moves, while taps/long-presses still reach rows. The hosted SwiftUI
+root is only replaced when `contentFingerprint` changes.
 
-**Tunables** (`ArcSwitcherModel.swift` lines 18–31):
-- `visibleHalfWindow = 3` → 7 items at once
-- `angleStepDegrees = 25`
-- `dragYPerItem = 30` → 30 pt finger movement shifts focus by one session
-- `radius = 120` pt
-- `maxScale = 1.5` (focus), `minScale = 0.5` (edge)
-- `edgeOpacity = 0.4`
+### `ScrollWheelOverlay`
 
-**Edge-strip geometry** (`ArcSwitcherOverlay.swift`):
-- 24 pt wide, middle 50% of screen height. Top/bottom 25% reserved as safe zones
-  for grip / status-bar / home-indicator.
-- Anchored on the right edge, arc extends **leftward** via
-  `dx = -radius * cos(angleRad)` in `pointOnArc`.
+Right-edge-summoned scroll wheel. In terminal mode it is tmux-aware: it enters
+copy-mode via S-PageUp and sends line-scroll keys. Pure velocity/line math lives
+in `ScrollWheelMath`.
 
-Haptic per integer focus change. Release commits via `appState.switchTo(targetId)`.
-
-### `ScrollbackWheelOverlay`
-
-Left-edge hold-to-scroll for tmux scrollback. Distance from the touch-down point
-maps continuously to scroll speed (lines/sec).
-
-**Tunables** (`ScrollbackWheelOverlay.swift` lines 22–37):
+**Tunables** (`ScrollWheelOverlay.swift`):
 - `edgeWidth = 24` pt
-- `deadZone = 15` pt (no scroll inside this band)
-- `maxDistance = 200` pt (speed caps here)
-- `minLinesPerSecond = 3`, `maxLinesPerSecond = 50`
-- `minInterval = 0.020` s (sleep floor inside the loop)
-- `rulerInset = 36` (ruler track inset from the left edge)
+- `summonThreshold = 40` pt
+- `stripWidth = 36` pt
+- `idleDismissSeconds = 4`
+- `tmuxEnterSeedLines = 12`
 
-While dragging, an animated ruler renders 36 pt inside the left edge: vertical
-track + 30 pt dead-zone band + 6 reference ticks (±maxDistance, ±100, ±deadZone)
-+ a coloured thumb (gray inside dead zone, blue ≤ 12 lps, orange ≤ 30, red > 30)
-that scales up with speed, plus a speed badge to its right.
+While dragging, an animated wheel/ruler renders near the right edge with
+headroom labels in tmux-aware mode.
 
 The scroll loop is a single `Task` started in `handleChange` when the gesture
 begins:
@@ -531,13 +523,12 @@ badge transitions with `.easeOut(0.18)` keyed on `Int(lps.rounded())` plus
 
 ### `SettingsView`
 
-Form with sections:
+Form with sections/tabs for server, display, input, advanced, and about:
 - **Server**: host, port, username, password (SecureField, written to Keychain).
-- **Behaviour**: history tail (Stepper 500…10000 step 500), speech locale (picker),
-  autoEnter toggle, autoScrollToBottom toggle.
-- **Background**: maxWarmSessions (Stepper 1…10).
-- **Input Bar Keys**: editable list with drag-to-reorder, swipe-to-delete,
-  "Reset to Defaults". `+` opens `AddCustomKeySheet`.
+- **Display**: terminal display behavior such as auto-scroll.
+- **Input**: speech locale and editable custom/special key row.
+- **Advanced**: history tail (Stepper 500...10000 step 500), list progress
+  polling interval, cache/debug controls.
 - **Test Connection**: spawns a probe `SSHTmuxClient`, runs one `listSessions`,
   reports success or error.
 
@@ -567,71 +558,63 @@ Success rows auto-fade after 1.5 s; failures stay until dismissed.
 
 ## 8. Data flow walkthroughs
 
-### A. User taps a session row
+### A. User taps a terminal row
 
 ```
-SessionRow.onTapGesture
- └► appState.expandSession(id)
-     ├─ if warmTerminals[id] exists: activeTerminalId = id; touchLRU; return
-     ├─ else: TerminalSession(id, config, password) created
-     │      onClose closure wired (removes from pool + clears activeTerminalId)
-     ├─ warmTerminals[id] = session, warmOrder.append(id), activeTerminalId = id
-     └─ evictIfNeeded()
-         └─ while count > maxWarmSessions: closeWarm(oldest non-active)
+SessionListView / SessionListRow
+ └─ row tap: appState.enterCard(key)
+      ├─ open/reuse TerminalSession if needed (tmux/direct only)
+      ├─ selectWarmKey(key)
+      └─ drawerExpanded = true
 
-DrawerListView re-renders (animation: spring 0.45 / 0.85)
- └─ List rows fade + slide off
- └─ Drawer body fades in (was already mounted; opacity 0 → 1)
- └─ matchedGeometryEffect morphs row name to 44 pt title bar
-
-TerminalHostView for id appears
- └─ Coordinator.terminalView(_:sizeChangedTo:) on first layout
-     └─ session.start(cols, rows)
-         ├─ opens its own Citadel.SSHClient (independent of polling)
-         ├─ requests PTY (xterm-256color, cols × rows)
-         ├─ writes "tmux attach -t '$N'\n"
-         └─ streams bytes → onBytes → terminal.feed(...)
+TerminalSession.start(default cols/rows)
+ ├─ opens its own Citadel.SSHClient (independent of polling)
+ ├─ requests PTY (xterm-256color, cols × rows)
+ ├─ tmux: writes "tmux attach -t '$N'\n"
+ ├─ direct: optionally writes "cd <cwd>; clear\n"
+ └─ streams bytes → previewText + SwiftTerm subscribers
 ```
 
-### B. User types text and taps send
+### B. User sends text / keys
 
 ```
-User types in InputTextView (UITextView)
- └─ Coordinator.textViewDidChange
-     ├─ appState.inputText updated (binding)
-     ├─ cursorPosition updated
-     └─ recompute scrollEnabled vs intrinsic height
+InputBar special key
+ └─ appState.sendBytesToTarget(bytes)
+     ├─ snapshots current target key / popup-vs-host target
+     ├─ targetTerminal.writeUserInput(bytes)
+     │    └─ TerminalSession.write → await outbound.write(ByteBuffer)
+     └─ reportSendResult(success/notReady/failed)
 
-Trailing button morphs (icon + animation 0.15s ease) → .send
-User taps ✈
- └─ TrailingActionButton.onSend
-     └─ InputBar.send()
-         └─ appState.sendInputToActiveTerminal()
-             ├─ guard activeTerminal.isReady && !inputText.isEmpty
-             ├─ payload = autoEnter ? inputText + "\r" : inputText
-             ├─ activeTerminal.write(ArraySlice(payload.utf8))
-             │    └─ TerminalSession.write → outbound.write(ByteBuffer)
-             │        └─ SSH PTY stdin
-             ├─ inputText = ""
-             └─ inScrollback = false   // shell input → exit copy-mode tracking
+Voice/review editor Send
+ └─ appState.sendTextToTarget(text, submit: true)
+     ├─ payload = UTF8(text) + CR
+     ├─ await TerminalSession.writeUserInput(payload)
+     ├─ success: dismiss review + clear text
+     └─ notReady/failed: keep text + show inline retry/error
+
+SwiftTerm keyboard delegate
+ └─ TerminalHostView.Coordinator.send(source:data:)
+     ├─ suppress replay-generated terminal responses synchronously
+     ├─ snapshot send target at delegate emission time
+     └─ await writeUserInput then report the scoped SendResult
 ```
 
 ### C. Left-edge swipe to scroll back
 
 ```
-ScrollbackWheelOverlay edge-strip DragGesture.onChanged (first event)
+ScrollWheelOverlay edge-strip DragGesture.onChanged (first event)
  ├─ anchor = value.startLocation
  ├─ fingerDy = 0
  └─ startScrollLoop()
-     ├─ await appState.refreshInScrollback()
-     │    └─ SSHTmuxClient.paneInMode(forId: activeTerminalId)
-     │        → if differs from cached inScrollback, sync it
+    ├─ await appState.refreshInScrollback()
+    │    └─ SSHTmuxClient.paneInMode(forId: activeTerminalId alias)
+    │        → if differs from TerminalSession.inScrollback, sync it
      └─ Task loop:
          ├─ read fingerDy (lives in @State, updated by onChanged)
          ├─ lps = linesPerSecond(absDy: |fingerDy|)  // 0 inside deadZone
-         ├─ if !inScrollback:
-         │    activeTerminal.sendEnterScrollback()    // S-PageUp
-         │    inScrollback = true
+        ├─ if !session.inScrollback:
+        │    activeTerminal.sendEnterScrollback()    // S-PageUp
+        │    session.inScrollback = true
          │    haptic.impactOccurred()
          │    sleep one tick, continue
          ├─ goingUp ? sendScrollLineUp() : sendScrollLineDown()
@@ -649,34 +632,21 @@ onEnded:
  └─ anchor = nil  → triggers spring transition to scale 0.82 + opacity 0
 ```
 
-### D. Right-edge swipe to switch session
+### D. Grid refresh policy reconciles
 
 ```
-ArcSwitcherOverlay edge-strip DragGesture.onChanged (first event)
- ├─ anchor = value.startLocation
- ├─ fingerY = value.location.y
- ├─ model = ArcSwitcherModel(sessions: appState.sessions, currentId: …)
- └─ lastFocusedIndex = model.baseIndex
+Trigger: config change, interval change, active/previous change, drawer/list
+visibility change, successful list refresh, disconnect/error.
 
-Subsequent onChanged events:
- ├─ fingerY updated
- ├─ idx = model.focusedIndex(dragDy: fingerY - anchor.y)
- └─ if idx != lastFocusedIndex: haptic.impactOccurred()
-
-Render loop (each event):
- ├─ items = model.visibleItems(dragDy:)
- ├─ for each item:
- │    angle = ArcSwitcherModel.angle(forSlotOffset:)
- │    pos = pointOnArc(anchor:, angle:, radius: 120)  // mirrored: dx negated
- │    scale + opacity from helpers
- └─ render dot + label
-
-onEnded:
- ├─ target = model.focusedIndex(dragDy:)
- ├─ if model.sessions[target].id != appState.expandedSessionId:
- │    appState.switchTo(targetId)
- │    └─ expandSession(target) — instant if warm
- └─ teardown state
+AppState.reconcileGridRefreshPolicy()
+ ├─ prune vanished tmux warm terminals/previews if requested
+ ├─ compute GridRefreshPolicy.plan(...)
+ │    ├─ active tmux: live + force warm + never snapshot-polled
+ │    ├─ previous/fast tmux: live if budget allows
+ │    └─ slow/cold tmux: snapshot interval
+ ├─ stop policy-owned warm sessions no longer desired
+ ├─ activate desired live tmux keys inside budget
+ └─ previewPoller.start(intervalsMs:) or stop()
 ```
 
 ### E. Connection loss + reconnect
@@ -696,7 +666,8 @@ SSHTmuxClient throws (e.g. network drop)
 
 ConnectionStatusBar mirrors state (orange/gray/red banner).
 Warm PTYs are independent — they may also die, each triggering its own onClose
-which removes that id from warmTerminals and (if active) clears activeTerminalId.
+which removes that key from `warmTerminals`, clears scoped send notices, and
+clears `activeKey`/`previousActiveKey` if needed.
 ```
 
 ---
@@ -707,32 +678,32 @@ If you want to change… look at…
 
 | Concern | File(s) | Look for |
 |---|---|---|
-| Bundle id, signing team, deployment target | `project.yml` | `PRODUCT_BUNDLE_IDENTIFIER`, `DEVELOPMENT_TEAM`, `IPHONEOS_DEPLOYMENT_TARGET` |
+| Bundle id and deployment target | `project.yml` | `PRODUCT_BUNDLE_IDENTIFIER`, `IPHONEOS_DEPLOYMENT_TARGET` |
 | iOS permission strings | `project.yml` § `info.properties` | `NSSpeechRecognitionUsageDescription`, … |
 | Citadel / SwiftTerm versions | `project.yml` § `packages` and `Package.swift` | bump `exactVersion`; rerun `xcodegen generate` |
 | Default special keys row | `Models/ConnectionConfig.swift` lines 67–85 | `defaultInputBarKeys` |
 | Default speech locale, history tail, etc. | `Models/ConnectionConfig.swift` lines 87–97 | `static let defaults` |
-| Max warm sessions ceiling | `Models/ConnectionConfig.swift` + `SettingsView` Stepper range | the `Stepper` `in:` argument |
+| List progress polling interval | `Models/ConnectionConfig.swift`, `Models/AppState.swift`, `Views/Settings/SettingsAdvancedView.swift` | `listRefreshMs`, `SessionListPollingPolicy` |
+| Legacy grid/snapshot policy kept for tests | `Models/ConnectionConfig.swift`, `Models/AppState.swift`, `Networking/TmuxPreviewPoller.swift` | `GridRefreshPolicy`, `gridSnapshotIntervalsForPolling` |
+| Live terminal pool ceiling | `Models/ConnectionConfig.swift`, `Models/AppState.swift` | `effectiveMaxWarmSessions`, `evictLeastRecentlyUsed` |
 | Adding a new persisted config field | `Models/ConnectionConfig.swift` (struct + decoder + defaults), `SettingsView.swift` | add the field, default it in the custom decoder, surface a UI control |
 | Reconnect backoff curve | `Models/AppState.swift` `scheduleReconnect` and `reconnectBackoff` | the `min(... * 2, 30)` line |
-| What "session is active" means | `Models/AppState.swift` `activeTerminalId` + `expandSession` | grep for `activeTerminalId` |
+| What "session is active" means | `Models/AppState.swift` `activeKey` + `drawerExpanded` | grep for `selectWarmKey`, `tapCard`, `enterCard` |
 | Tmux command flags / format string | `Networking/SSHTmuxClient.swift` | one method per command |
 | PATH that tmux is run under | `Networking/SSHTmuxClient.swift` `pathPrefix` | top of the actor |
 | SSH host-key validation policy | `Networking/SSHClient.swift` `connect` and `TerminalSession.start` | `hostKeyValidator: .acceptAnything()` |
 | Scrollback wire format (S-PageUp, Ctrl-Y/E) | `Networking/TerminalSession.swift` | `sendEnterScrollback / sendScrollLineUp / sendScrollLineDown` |
 | Terminal font / colors | `Views/TerminalHostView.swift` `makeUIView` | `font`, `nativeForegroundColor`, `nativeBackgroundColor` |
-| Drawer open/close animation | `Views/DrawerListView.swift` `.animation(.spring(…), value: appState.activeTerminalId)` | the spring constants |
+| Drawer open/close animation | `Views/DrawerListView.swift` `.animation(.spring(…), value: appState.drawerExpanded)` | the spring constants |
 | Title bar height | `Views/DrawerListView.swift` `drawerTitleBar` | `minHeight: 44, maxHeight: 44` |
 | Row off-screen distance | `Views/DrawerListView.swift` `offscreenDistance` | one screen height |
-| InputBar bottom-row layout (button sizes) | `Views/InputBar.swift` lines 86–116 + `MicButton`, `TrailingActionButton`, `keyboardControlStack` | each subview's `.frame` modifier |
-| Compact vs expanded input mode heights | `Views/InputBar.swift` lines 70–74 | `compactMaxHeight = 62`, `expandedHeight = 220`, `fieldMinHeight`, `fieldMaxHeight` |
-| Send-on-Enter behavior | `Views/InputTextView.swift` Coordinator + `Models/AppState.swift` `sendInputToActiveTerminal` (autoEnter) | grep `onSubmit` |
-| Sticky Ctrl semantics | `Views/InputBar.swift` `interceptKey` + `Models/AppState.swift` `ctrlArmed` | A=1 … Z=26 mapping |
-| Arc switcher visual layout | `Views/ArcSwitcherModel.swift` (tunables) + `ArcSwitcherOverlay.swift` `pointOnArc` | the constants and the cos/sin math |
-| Arc switcher edge geometry (which edge, how wide, safe zones) | `Views/ArcSwitcherOverlay.swift` `edgeWidth` + the outer `.overlay(alignment: .trailing)` + `geo.size.height * 0.5` | grep `edgeWidth` |
-| Scrollback ruler tuning (dead zone, max distance, speeds) | `Views/ScrollbackWheelOverlay.swift` lines 22–37 | the `static let`s |
-| Scrollback edge geometry | `Views/ScrollbackWheelOverlay.swift` outer `.overlay(alignment: .leading)` + `geo.size.height * 0.5` | the strip GeometryReader |
-| Haptic throttle for the scroll loop | `Views/ScrollbackWheelOverlay.swift` `startScrollLoop` | `if interval >= 0.05` |
+| InputBar layout / special keys | `Views/InputBar.swift` | `keyboardToggleButton`, `specialKeysScroll` |
+| Editor/voice send behavior | `Views/VoicePushToTalkOverlay.swift`, `Models/AppState.swift` | `commitToActiveTerminal`, `sendTextToTarget`, `showSendFailure` |
+| Direct keyboard send behavior | `Views/TerminalHostView.swift`, `Networking/TerminalSession.swift` | `Coordinator.send`, `writeUserInput`, `SendResult` |
+| Sticky Ctrl semantics | `Views/InputBar.swift` + `Models/AppState.swift` `ctrlArmed` | `isCtrlModifier`, `markCtrlAutoDisarmed` |
+| List scroll/tap arbitration | `Views/GestureAwareScrollView.swift`, `Views/SessionListView.swift` | `contentFingerprint`, tap/long-press callbacks |
+| Scroll wheel tuning / edge geometry | `Views/ScrollWheelOverlay.swift`, `Views/ScrollWheelMath.swift` | `edgeWidth`, `summonThreshold`, `lines(forFingerDelta:)` |
+| Haptic throttle for the scroll loop | `Views/ScrollWheelOverlay.swift` `startScrollLoop` | tier / interval checks |
 | Connection-status banner colors / copy | `Views/ConnectionStatusBar.swift` | the `switch` on `connection` |
 | Settings sheet sections / controls | `Views/SettingsView.swift` | one section per `Section { }` |
 | Adding a new entry to the keys-row picker | `Views/SettingsView.swift` `AddCustomKeySheet` + `PresetCategory` | add a `PresetKey` |
@@ -770,10 +741,9 @@ If you want to change… look at…
 ### "Change the drawer expand/collapse feel"
 
 `Views/DrawerListView.swift`:
-- The motion is the `.animation(.spring(response: 0.45, dampingFraction: 0.85), value: appState.activeTerminalId)` modifier on the root ZStack.
-- The off-screen direction is computed in `rowOffset(at:)`; the fade is in `rowOpacity(at:)`.
-- The morphed title element is `drawerTitleBar`; the row's source is `SessionRow.body`,
-  conditionally rendered based on `titleHidden`.
+- The motion is keyed on `appState.drawerExpanded` on the root ZStack.
+- List/row hit handling lives in `SessionListView` + `GestureAwareScrollView`.
+- The morphed title/card element uses the shared `drawerNS` namespace.
 
 ### "Move a gesture from one edge to the other"
 
@@ -789,19 +759,21 @@ Two things have to flip together:
 (History: a recent commit `f25f09b ios: align mic to 40pt + swap edges (left=scroll,
 right=switcher)` did exactly this swap — useful diff to read if you're doing it again.)
 
-### "Make the InputBar accept a different key as send"
+### "Change send behavior"
 
-`Views/InputTextView.swift` Coordinator. The current send trigger is `\n` in
-`textView(_:shouldChangeTextIn:)`. Add or replace the predicate; call `onSubmit()`
-and return `false` to swallow the insertion. The CR-vs-LF semantics for the *PTY*
-are separately controlled by `AppState.sendInputToActiveTerminal()`.
+For buffered text/review sends, edit `VoicePushToTalkOverlay.commitToActiveTerminal`
+and `AppState.sendTextToTarget`. For direct keyboard bytes, edit
+`TerminalHostView.Coordinator.send` and `TerminalSession.writeUserInput`. Keep
+the `SendResult` contract: success clears editor state; not-ready/failure keeps
+text and shows a scoped notice.
 
-### "Increase the warm-pool ceiling"
+### "Change list polling cost"
 
-The hard cap is in `Views/SettingsView.swift` — the Stepper's `in:` range. The
-runtime enforcement is `AppState.evictIfNeeded()` which uses `max(1, config.maxWarmSessions)`.
-There's no second hard-coded ceiling anywhere — keep it sane (each warm session
-holds an open SSH connection).
+The user setting is `ConnectionConfig.listRefreshMs`, normalized by
+`ConnectionConfig.normalizedListRefreshMs`. Runtime scheduling lives in
+`AppState.startSessionListPolling` and `SessionListPollingPolicy`. Keep list
+polling metadata-only; do not reintroduce background live pane rendering on the
+list.
 
 ### "Use a different SSH library"
 
@@ -819,20 +791,22 @@ left to the user via Ctrl-B keystrokes. To add a list of windows, you'd extend
 `TmuxSession` with `windowsList`, add a `tmux list-windows -t '$N'` method, and
 either:
 - expose windows in `DrawerListView` as a nested layer, or
-- add an in-drawer window switcher overlay analogous to `ArcSwitcherOverlay`.
+- add an in-drawer/window picker overlay that selects the active tmux target.
 
 ---
 
 ## 11. Tests
 
-Three XCTest files (`TmuxMobileTests/`):
+Current XCTest files (`TmuxMobileTests/`):
 
 - **`ModelTests.swift`** — JSON round-trip of `TmuxSession`, `shellSingleQuote` edge
-  cases (simple, spaces, single quotes inside, multiple, dangerous chars),
-  `ConnectionConfig.isUsable` validation, decoder ignores unknown fields.
-- **`ArcSwitcherModelTests.swift`** — focus float/int math, baseIndex from currentId
-  (with not-found fallback), `visibleItems` truncation at list edges, pure helpers
-  (angle / scale / opacity).
+  cases, `ConnectionConfig` normalization, refresh policy, poll attempt tracking,
+  and send-target pure helpers.
+- **`AppStateActivationTests.swift`** — warm/active selection, grid refresh
+  reconciliation, browser/direct cleanup, send failure notice scoping, and
+  not-ready/failure send contracts.
+- **`ScrollWheelMathTests.swift`** — scroll wheel pure math for line counts,
+  velocity tiers, and inertia.
 - **`SSHTmuxClientTests.swift`** — `parseSessions` happy path, malformed/blank lines,
   dashes in names, CRLF endings, `pathPrefix` content.
 
@@ -889,18 +863,15 @@ listener, no extra software.
 - **Permission prompts** for Speech and Microphone fire on first mic long-press.
   Without both granted, voice input is disabled and the InputBar shows an inline
   hint. The Info.plist strings are in `project.yml` § `info.properties`.
-- **Metal toolchain symlink** on Xcode 26.4.1 / macOS 26.4 may be stale after a
-  reboot, causing `xcodebuild` to die before compilation. Fix with either
-  `sudo xcodebuild -runFirstLaunch` or a `sudo ln -snfv …` to the current cryptex
-  path. The `swift build --triple arm64-apple-ios17.0-simulator` path is unaffected
-  because it doesn't touch Metal.
-- **No CI configured.** Add a workflow under `.github/workflows/` running the
-  `swift build --triple arm64-apple-ios17.0-simulator` step plus `xcodebuild test`
-  if you want one.
-- **Portrait-only.** `UISupportedInterfaceOrientations` lists only
-  `UIInterfaceOrientationPortrait`. Removing this would also require revisiting
-  the InputBar height math and the edge-strip safe zones (which are computed as
-  `geo.size.height * 0.5` and assume a portrait device).
+- **SwiftPM mirror is stale.** `Package.swift` / `TmuxMobileSources/` is not the
+  release build path. Use `xcodebuild build/test` against the generated Xcode
+  project as the green gate.
+- **No CI configured.** Add a workflow under `.github/workflows/` running
+  `xcodebuild build/test`; include the SwiftPM mirror only after
+  `TmuxMobileSources/` is repaired.
+- **Landscape enabled.** `UISupportedInterfaceOrientations` includes portrait and
+  both landscape directions. Keep terminal size calculations based on current
+  window bounds, not static portrait screen assumptions.
 - **InputBar consumes the entire bottom row.** SwiftUI's keyboard avoidance is
   disabled (`.ignoresSafeArea(.keyboard, edges: .bottom)` on the drawer body) and
   `KeyboardObserver` drives the bottom padding manually. If you redesign the
@@ -915,9 +886,9 @@ HACK THE…           OPEN…
 state               TmuxMobile/Models/AppState.swift
 tmux wire           TmuxMobile/Networking/SSHTmuxClient.swift
 PTY scrollback keys TmuxMobile/Networking/TerminalSession.swift (sendScrollLine* / sendEnterScrollback)
-input field         TmuxMobile/Views/InputBar.swift + InputTextView.swift
-scroll gesture      TmuxMobile/Views/ScrollbackWheelOverlay.swift
-session switcher    TmuxMobile/Views/ArcSwitcherOverlay.swift + ArcSwitcherModel.swift
+input/send          TmuxMobile/Views/InputBar.swift + VoicePushToTalkOverlay.swift
+scroll gesture      TmuxMobile/Views/ScrollWheelOverlay.swift + ScrollWheelMath.swift
+list gestures       TmuxMobile/Views/GestureAwareScrollView.swift + SessionListView.swift
 drawer animation    TmuxMobile/Views/DrawerListView.swift
 settings sheet      TmuxMobile/Views/SettingsView.swift
 file transfer       TmuxMobile/Networking/SFTPTransferClient.swift + Models/TransferManager.swift
