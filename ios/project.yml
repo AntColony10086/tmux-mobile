@@ -39,15 +39,15 @@ targets:
         CFBundleVersion: "1"
         UILaunchScreen:
           UIColorName: ""
+        UIRequiresFullScreen: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSSpeechRecognitionUsageDescription: "TmuxMobile uses speech recognition to let you dictate commands into tmux sessions."
-        NSMicrophoneUsageDescription: "TmuxMobile needs microphone access for hold-to-talk voice input."
-        NSLocalNetworkUsageDescription: "TmuxMobile connects to your Mac over SSH on the local network to control tmux sessions."
+        NSLocalNetworkUsageDescription: "TmuxMobile connects to SSH hosts over the local network."
     dependencies:
       - package: Citadel
       - package: SwiftTerm

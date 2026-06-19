@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Advanced settings (spec § 10): performance tunables.
+/// Advanced settings: history tail count.
 struct SettingsAdvancedView: View {
     @Environment(AppState.self) private var appState
 
@@ -21,23 +21,7 @@ struct SettingsAdvancedView: View {
                     }
                 }
             } footer: {
-                Text("Lines fetched from tmux when a session is first opened.")
-            }
-
-            Section {
-                Stepper(value: Binding(
-                    get: { bindable.config.effectiveListRefreshMs },
-                    set: { bindable.config.listRefreshMs = $0 }
-                ), in: ConnectionConfig.minListRefreshMs...ConnectionConfig.maxSessionRefreshMs, step: 100) {
-                    HStack {
-                        Text("List progress polling")
-                        Spacer()
-                        Text("\(bindable.config.effectiveListRefreshMs) ms")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            } footer: {
-                Text("List view reads tmux session metadata at this interval. Open a session for live terminal updates.")
+                Text("Lines of terminal history retained for scrollback.")
             }
         }
         .navigationTitle("Advanced")

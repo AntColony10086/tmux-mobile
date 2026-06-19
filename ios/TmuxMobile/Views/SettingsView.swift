@@ -1,21 +1,19 @@
 import SwiftUI
 
-/// Top-level Settings view (spec § 10). Categorized two-level
-/// navigation: each row pushes (iPhone NavigationStack) or shows in
-/// the detail pane (iPad NavigationSplitView).
+/// Top-level Settings view. Categorized navigation: each row pushes a detail view.
 struct SettingsView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    @State private var selectedCategory: SettingsCategory? = .server
+    @State private var selectedCategory: SettingsCategory? = .hosts
 
     enum SettingsCategory: String, Hashable, CaseIterable {
-        case server, display, input, shortcuts, advanced
+        case hosts, display, input, shortcuts, advanced
 
         var title: String {
             switch self {
-            case .server:    return "Server"
+            case .hosts:     return "Hosts"
             case .display:   return "Display"
             case .input:     return "Input"
             case .shortcuts: return "Shortcuts"
@@ -25,7 +23,7 @@ struct SettingsView: View {
 
         var icon: String {
             switch self {
-            case .server:    return "server.rack"
+            case .hosts:     return "server.rack"
             case .display:   return "square.grid.3x3.fill"
             case .input:     return "keyboard"
             case .shortcuts: return "command.square.fill"
@@ -39,7 +37,7 @@ struct SettingsView: View {
             NavigationSplitView {
                 sidebar
             } detail: {
-                detail(for: selectedCategory ?? .server)
+                detail(for: selectedCategory ?? .hosts)
             }
             .navigationSplitViewStyle(.balanced)
         } else {
@@ -93,30 +91,82 @@ struct SettingsView: View {
 
     private func summary(for cat: SettingsCategory) -> String {
         switch cat {
-        case .server:
-            let u = appState.config.username
-            let h = appState.config.host
-            if u.isEmpty || h.isEmpty { return "Not configured" }
-            return "\(u)@\(h)"
+        case .hosts:
+            let count = appState.savedHosts.count
+            return count == 0 ? "No hosts" : "\(count) host\(count == 1 ? "" : "s")"
         case .display:
-            return "List only"
+            return "Auto-scroll"
         case .input:
-            return appState.config.speechLocale
+            return "Shortcut keys"
         case .shortcuts:
             return "\(appState.config.inputBarKeys.count) keys"
         case .advanced:
-            return "Performance & cache"
+            return "History & cache"
         }
     }
 
     @ViewBuilder
     private func detail(for cat: SettingsCategory) -> some View {
         switch cat {
-        case .server:    SettingsServerView()
+        case .hosts:     HostsSettingsView()
         case .display:   SettingsDisplayView()
         case .input:     SettingsInputView()
         case .shortcuts: SettingsShortcutsView()
         case .advanced:  SettingsAdvancedView()
+        }
+    }
+}
+
+/// Simple host list settings (view-only; editing is in HostEditorSheet).
+private struct HostsSettingsView: View {
+    @Environment(AppState.self) private var appState
+    @State private var editingHost: SSHHost? = nil
+    @State private var showEditor = false
+    @State private var showAddEditor = false
+
+    var body: some View {
+        List {
+            ForEach(appState.savedHosts) { host in
+                Button {
+                    editingHost = host
+                    showEditor = true
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(host.label)
+                            .foregroundStyle(.primary)
+                        Text("\(host.username)@\(host.displayHost)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .onDelete { offsets in
+                for idx in offsets {
+                    appState.removeHost(appState.savedHosts[idx])
+                }
+            }
+
+            Button {
+                editingHost = nil
+                showAddEditor = true
+            } label: {
+                Label("Add Host", systemImage: "plus")
+            }
+        }
+        .navigationTitle("Hosts")
+        .sheet(isPresented: $showEditor) {
+            HostEditorSheet(host: editingHost) { host in
+                if editingHost != nil {
+                    appState.updateHost(host)
+                } else {
+                    appState.addHost(host)
+                }
+            }
+        }
+        .sheet(isPresented: $showAddEditor) {
+            HostEditorSheet(host: nil) { host in
+                appState.addHost(host)
+            }
         }
     }
 }

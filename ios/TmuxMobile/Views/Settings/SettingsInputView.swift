@@ -1,26 +1,22 @@
 import SwiftUI
 
-/// Input settings (spec § 10): speech locale for the left-edge voice
-/// push-to-talk overlay (spec § 9).
+/// Input settings: shortcut key customisation.
 struct SettingsInputView: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
-        @Bindable var bindable = appState
-
         Form {
             Section {
-                Picker("Speech locale", selection: Binding(
-                    get: { bindable.config.speechLocale },
-                    set: { bindable.config.speechLocale = $0 }
-                )) {
-                    Text("English (US)").tag("en-US")
-                    Text("中文 (中国)").tag("zh-CN")
+                NavigationLink("Edit Shortcut Keys") {
+                    SettingsShortcutsView()
                 }
+            } header: {
+                Text("Shortcut Keys")
             } footer: {
-                Text("Locale used by the left-edge voice push-to-talk overlay.")
+                Text("Customise the keys shown in the shortcut picker and grid overlay.")
             }
         }
         .navigationTitle("Input")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

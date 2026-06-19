@@ -21,11 +21,7 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>TmuxMobile connects to your Mac over SSH on the local network to control tmux sessions.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>TmuxMobile needs microphone access for hold-to-talk voice input.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>TmuxMobile uses speech recognition to let you dictate commands into tmux sessions.</string>
+	<string>TmuxMobile connects to SSH hosts over the local network.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -36,9 +32,12 @@
 		<key>UIColorName</key>
 		<string></string>
 	</dict>
+	<key>UIRequiresFullScreen</key>
+	<true/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>

@@ -93,7 +93,7 @@ struct AddCustomKeySheet: View {
     @State private var selectedPreset: PresetKey? = nil
     @State private var snippetText: String = ""
     @State private var snippetAppendEnter: Bool = false
-    @State private var tmuxComboLetter: String = "A"
+    @State private var tmuxComboLetter: String = "a"
     @State private var ctrlComboLetter: String = "A"
     @State private var hexInput: String = ""
 
@@ -108,6 +108,9 @@ struct AddCustomKeySheet: View {
 
     private let lettersAZ: [String] = (0..<26).map {
         String(Character(UnicodeScalar(UInt8(0x41 + $0))))
+    }
+    private let lettersaz: [String] = (0..<26).map {
+        String(Character(UnicodeScalar(UInt8(0x61 + $0))))
     }
 
     private var parsedBytes: [UInt8]? {
@@ -223,13 +226,20 @@ struct AddCustomKeySheet: View {
     private var tmuxSection: some View {
         Section {
             Picker("Letter", selection: $tmuxComboLetter) {
-                ForEach(lettersAZ, id: \.self) { c in
-                    Text("Ctrl-B \(c)").tag(c)
+                Section("Lowercase") {
+                    ForEach(lettersaz, id: \.self) { c in
+                        Text("Ctrl-B \(c)").tag(c)
+                    }
+                }
+                Section("Uppercase") {
+                    ForEach(lettersAZ, id: \.self) { c in
+                        Text("Ctrl-B \(c)").tag(c)
+                    }
                 }
             }
             .pickerStyle(.wheel)
         } footer: {
-            Text("Tmux prefix (Ctrl-B, byte 0x02) followed by the letter. Label is auto-set to \"⌃B \(tmuxComboLetter)\". Useful for e.g. tmux detach (Ctrl-B d), split (Ctrl-B \"), etc.")
+            Text("Tmux prefix (Ctrl-B, byte 0x02) followed by the letter. Label is auto-set to \"⌃B \(tmuxComboLetter)\". Lowercase and uppercase are distinct keys in tmux.")
         }
     }
 
@@ -286,9 +296,9 @@ struct AddCustomKeySheet: View {
             if snippetAppendEnter { bytes.append(0x0D) }
             onAdd(CustomKey(label: trimmedLabel, bytes: bytes))
         case .tmuxCombo:
-            let letter = tmuxComboLetter.uppercased()
-            guard let asciiByte = letter.first?.asciiValue else { return }
-            onAdd(CustomKey(label: "⌃B \(letter)", bytes: [0x02, asciiByte]))
+            // Preserve case: tmux distinguishes lowercase/uppercase keys.
+            guard let asciiByte = tmuxComboLetter.first?.asciiValue else { return }
+            onAdd(CustomKey(label: "⌃B \(tmuxComboLetter)", bytes: [0x02, asciiByte]))
         case .ctrlCombo:
             let letter = ctrlComboLetter.uppercased()
             guard let asciiByte = letter.first?.asciiValue else { return }
